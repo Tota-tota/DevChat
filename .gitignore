@@ -1,0 +1,33 @@
+# Python and local tooling
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+.vscode/
+.idea/
+
+# DevChat data and provider secrets
+.env
+.env.*
+*.sqlite*
+*.db
+*.db-*
+lan.json
+lan-password.txt
+*.pem
+*.key
+*.cer
+*.crt
+*.pfx
+*.p12
+*.log
+
+# Generated files
+build/
+dist/
+*.zip
+Thumbs.db
+.DS_Store

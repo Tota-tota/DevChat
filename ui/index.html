@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>DevChat</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/chat.js"></script>
+</head>
+<body>
+  <aside class="sidebar" id="project-sidebar">
+    <div class="brand"><span class="mark" aria-hidden="true">D</span> DevChat</div>
+    <div class="projects-heading"><h2>Проекты</h2><button id="new-project" type="button" aria-label="Добавить проект">+</button></div>
+    <nav id="projects" aria-label="Проекты"></nav>
+    <button id="open-memory" type="button">Память проекта</button>
+    <div class="project-privacy">
+      <label for="allow-gemini"><input id="allow-gemini" type="checkbox"> Разрешить Gemini-резерв</label>
+      <p class="muted" id="gemini-permission-note">Если включить, при лимите Groq Google может получить текст и историю текущего чата.</p>
+      <details>
+        <summary>Данные онлайн-чата</summary>
+        <label for="share-history"><input id="share-history" type="checkbox"> Передавать последние сообщения</label>
+        <label for="auto-search"><input id="auto-search" type="checkbox"> Разрешить автоматический веб-поиск</label>
+        <label for="share-memory"><input id="share-memory" type="checkbox"> Передавать модели память проекта</label>
+        <p class="muted">/запомни текст — сохранить заметку, /память — показать список, /забудь номер — удалить заметку.</p>
+        <p class="muted">Без этих разрешений модель получает текущий запрос. Поиск по команде /поиск и открытие источника по прямой ссылке доступны отдельно.</p>
+      </details>
+    </div>
+    <details class="limits">
+      <summary>Лимиты Groq</summary>
+      <div id="groq-limits"></div>
+    </details>
+    <details class="limits">
+      <summary>Лимиты Gemini</summary>
+      <div id="gemini-limits"></div>
+    </details>
+    <button id="settings" class="settings" type="button">Настройки моделей</button>
+  </aside>
+  <main>
+    <header>
+      <button id="toggle-projects" type="button" aria-controls="project-sidebar" aria-expanded="false">Проекты</button>
+      <div class="project-header"><h1 id="project-name">Мой проект</h1><span id="project-status" class="muted">Демо · без отправки в интернет</span></div>
+      <button id="cloud" type="button">Включить онлайн</button>
+    </header>
+    <section id="conversation" class="conversation" aria-label="Переписка">
+      <div id="thread" class="thread"></div>
+    </section>
+    <footer>
+      <p id="notice" role="status"></p>
+      <form id="composer">
+        <label class="sr-only" for="prompt">Сообщение</label>
+        <textarea id="prompt" placeholder="Напиши, с чем помочь…" rows="3" maxlength="12000"></textarea>
+        <div class="photo-actions">
+          <button id="choose-photo" type="button">Фото</button>
+          <input id="photo-file" type="file" accept="image/*" hidden>
+          <img id="photo-preview" alt="Прикреплённое фото" hidden>
+          <button id="remove-photo" type="button" hidden>Убрать фото</button>
+        </div>
+        <div class="composer-actions">
+          <label>Модель
+            <select id="mode">
+              <option value="auto">Авто</option>
+              <option value="fast">Быстрая</option>
+              <option value="smart">Сильная</option>
+              <option value="complex_code">Сложный код</option>
+              <option value="python">Кодинг · Python</option>
+              <option value="csharp">Кодинг · C#</option>
+              <option value="daily">Повседневка</option>
+              <option value="explain">Объясни</option>
+            </select>
+          </label>
+          <button id="send" type="submit">Отправить <span aria-hidden="true">↑</span></button>
+        </div>
+      </form>
+    </footer>
+  </main>
+  <dialog id="memory-dialog" aria-labelledby="memory-title">
+    <div class="dialog-actions memory-heading">
+      <h2 id="memory-title">Память проекта</h2>
+      <button type="button" data-close>Закрыть</button>
+    </div>
+    <p id="memory-scope" class="muted"></p>
+    <ul id="memory-list" aria-label="Заметки проекта"></ul>
+    <form id="memory-form">
+      <label for="memory-note">Заметка</label>
+      <textarea id="memory-note" maxlength="400" rows="2" required></textarea>
+      <div class="dialog-actions">
+        <button type="button" id="cancel-memory-edit" hidden>Отменить правку</button>
+        <button type="submit" class="primary" id="save-memory">Добавить заметку</button>
+      </div>
+    </form>
+    <p id="memory-status" role="status"></p>
+  </dialog>
+  <dialog id="project-dialog">
+    <form id="project-form">
+      <h2>Новый проект</h2>
+      <label for="project-title">Название проекта</label>
+      <input id="project-title" maxlength="65" required autofocus placeholder="Например, KnewIT">
+      <div class="dialog-actions"><button type="button" data-close>Отмена</button><button class="primary" type="submit">Создать</button></div>
+    </form>
+  </dialog>
+  <dialog id="key-dialog">
+    <form id="key-form" autocomplete="off">
+      <h2>Настройки моделей</h2>
+      <p class="muted">Используй ключи бесплатных аккаунтов без подключённого биллинга. В Windows ключи сохраняются в Диспетчере учётных данных и загружаются при запуске.</p>
+      <label for="groq">Ключ Groq</label>
+      <input id="groq" type="password" autocomplete="new-password" placeholder="gsk_…">
+      <label for="gemini">Ключ Gemini для резерва</label>
+      <input id="gemini" type="password" autocomplete="new-password" placeholder="Ключ проекта Free Tier">
+      <label for="gemini-model">Бесплатная модель Gemini для резерва</label>
+      <select id="gemini-model"></select>
+      <p class="muted">Резерв включается при лимите Groq только в проектах с разрешением. Один ключ подходит для всех моделей этого проекта Free Tier.</p>
+      <label for="openrouter">Ключ OpenRouter для резерва</label>
+      <input id="openrouter" type="password" autocomplete="new-password" placeholder="sk-or-v1-…">
+      <label for="openrouter-model">Бесплатная модель для резерва</label>
+      <select id="openrouter-model"></select>
+      <p class="muted">DevChat попробует её при лимите или недоступности Groq, если добавлен ключ OpenRouter.</p>
+      <p id="key-status" role="status"></p>
+      <div class="dialog-actions">
+        <button id="clear-keys" type="button">Удалить ключи</button>
+        <button type="button" data-close>Закрыть</button>
+        <button class="primary" type="submit">Подключить</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
