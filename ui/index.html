@@ -9,11 +9,13 @@
 </head>
 <body>
   <aside class="sidebar" id="project-sidebar">
-    <div class="brand"><span class="mark" aria-hidden="true">D</span> DevChat</div>
+    <div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M5 5h22v17H15l-7 5v-5H5z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/><path d="m11 10 4 4-4 4m6-1h5" fill="none" stroke="currentColor" stroke-width="2"/></svg></span> DevChat</div>
+    <button id="new-chat" class="new-chat" type="button">＋ Новый чат</button>
     <div class="projects-heading"><h2>Проекты</h2><button id="new-project" type="button" aria-label="Добавить проект">+</button></div>
     <nav id="projects" aria-label="Проекты"></nav>
+    <section class="tools" aria-label="Инструменты проекта">
     <button id="open-memory" type="button">Память проекта</button>
-    <div class="project-privacy">
+    <details class="privacy"><summary>Приватность</summary><div class="project-privacy">
       <label for="allow-gemini"><input id="allow-gemini" type="checkbox"> Разрешить Gemini-резерв</label>
       <p class="muted" id="gemini-permission-note">Если включить, при лимите Groq Google может получить текст и историю текущего чата.</p>
       <details>
@@ -24,7 +26,7 @@
         <p class="muted">/запомни текст — сохранить заметку, /память — показать список, /забудь номер — удалить заметку.</p>
         <p class="muted">Без этих разрешений модель получает текущий запрос. Поиск по команде /поиск и открытие источника по прямой ссылке доступны отдельно.</p>
       </details>
-    </div>
+    </div></details>
     <details class="limits">
       <summary>Лимиты Groq</summary>
       <div id="groq-limits"></div>
@@ -34,10 +36,32 @@
       <div id="gemini-limits"></div>
     </details>
     <button id="settings" class="settings" type="button">Настройки моделей</button>
+    </section>
   </aside>
+  <template id="landscape">
+    <svg class="landscape" viewBox="0 0 640 160" aria-hidden="true">
+      <defs>
+        <linearGradient id="sky" x2="0" y2="1">
+          <stop stop-color="#88f8d6"/><stop offset="1" stop-color="#457987"/>
+        </linearGradient>
+        <linearGradient id="fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".25" stop-color="white"/><stop offset=".75" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient>
+        <mask id="edges"><rect width="640" height="160" fill="url(#fade)"/></mask>
+      </defs>
+      <g mask="url(#edges)">
+        <circle cx="326" cy="78" r="65" fill="none" stroke="#284345" stroke-dasharray="2 6"/>
+        <circle cx="326" cy="78" r="48" fill="url(#sky)"/>
+        <path d="M0 120 84 94 126 102 190 70 218 85 259 56 329 98 380 72 409 86 466 58 515 92 546 85 640 114V144H0" fill="#315357"/>
+        <path d="m190 70 28 15-10 4zm69-14 70 42-37-12-12-11-6 3zm207 2 49 34-26-7-14-15-5 2z" fill="#59928b"/>
+        <path d="M0 112 116 76 179 104 213 95 266 115 312 105 339 110 412 80 451 100 489 87 570 110 640 101V147H0" fill="#1c373e"/>
+        <path d="M0 112 119 108 168 91 249 122 294 127 350 136 436 107 480 110 545 84 640 119V160H0" fill="#112428"/>
+        <path d="M0 125Q127 103 234 137T475 126T640 127V160H0" fill="#0e151a"/>
+        <g fill="#9af4da"><circle cx="209" cy="40" r="1.8"/><circle cx="395" cy="22" r="1.5"/><circle cx="141" cy="64" r="1"/><circle cx="487" cy="40" r="1.3"/><path d="m239 18 1.5 6 6 1.5-6 1.5-1.5 6-1.5-6-6-1.5 6-1.5zm194 16 1 5 5 1-5 1-1 5-1-5-5-1 5-1z"/></g>
+      </g>
+    </svg>
+  </template>
   <main>
     <header>
-      <button id="toggle-projects" type="button" aria-controls="project-sidebar" aria-expanded="false">Проекты</button>
+      <button id="toggle-projects" type="button" aria-controls="project-sidebar" aria-expanded="false" aria-label="Проекты">☰</button>
       <div class="project-header"><h1 id="project-name">Мой проект</h1><span id="project-status" class="muted">Демо · без отправки в интернет</span></div>
       <button id="cloud" type="button">Включить онлайн</button>
     </header>
@@ -48,15 +72,15 @@
       <p id="notice" role="status"></p>
       <form id="composer">
         <label class="sr-only" for="prompt">Сообщение</label>
-        <textarea id="prompt" placeholder="Напиши, с чем помочь…" rows="3" maxlength="12000"></textarea>
+        <textarea id="prompt" placeholder="Напиши, с чем помочь…" rows="2" maxlength="12000"></textarea>
         <div class="photo-actions">
-          <button id="choose-photo" type="button">Фото</button>
+          <button id="choose-photo" type="button" title="Прикрепить фото" aria-label="Прикрепить фото"></button>
           <input id="photo-file" type="file" accept="image/*" hidden>
           <img id="photo-preview" alt="Прикреплённое фото" hidden>
           <button id="remove-photo" type="button" hidden>Убрать фото</button>
         </div>
         <div class="composer-actions">
-          <label>Модель
+          <label><span class="sr-only">Модель</span>
             <select id="mode">
               <option value="auto">Авто</option>
               <option value="fast">Быстрая</option>
@@ -68,7 +92,7 @@
               <option value="explain">Объясни</option>
             </select>
           </label>
-          <button id="send" type="submit">Отправить <span aria-hidden="true">↑</span></button>
+          <button id="send" type="submit" aria-label="Отправить" title="Отправить (Enter)"></button>
         </div>
       </form>
     </footer>

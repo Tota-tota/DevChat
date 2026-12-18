@@ -31,6 +31,10 @@ function notice(message = "") { $("notice").textContent = message; }
 
 const mobileLayout = window.matchMedia("(max-width: 650px)");
 function showProjects(open) {
+  if (open) {
+    const height = document.querySelector("header").offsetHeight;
+    $("project-sidebar").style.setProperty("--header-height", height + "px");
+  }
   $("project-sidebar").classList.toggle("is-open", open);
   $("toggle-projects").setAttribute("aria-expanded", String(open));
 }
@@ -71,6 +75,43 @@ function button(text, style, action, selected = false) {
   return element;
 }
 
+$("new-chat").addEventListener("click", () => {
+  if (busy) return;
+  showProjects(false);
+  $("new-chat").disabled = true;
+  newChat().catch(error => notice(error.message)).finally(() => {
+    $("new-chat").disabled = false;
+  });
+});
+$("conversation").addEventListener("click", () => showProjects(false));
+
+const paths = {
+  memory: "M12 3 2 8l10 5 10-5-10-5ZM2 12l10 5 10-5M2 16l10 5 10-5",
+  privacy: "M12 2 4 5v6q0 7 8 11 8-4 8-11V5L12 2Zm-4 9 3 3 5-5",
+  limits: "M3 18a10 10 0 1 1 18 0M12 15l5-6M5 18h14",
+  settings: "M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0m6 10a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
+  photo: "M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM3 17l5-5 4 4 4-5 5 6M9 8a1 1 0 1 0 0 .1",
+  send: "M12 20V4m-7 7 7-7 7 7",
+  folder: "M3 6q0-2 2-2h5l3 3h6q2 0 2 2v9q0 2-2 2H5q-2 0-2-2Z",
+  code: "m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16",
+  translate: "M2 5h12M8 2v3m3 0q0 8-9 12M5 9q2 4 6 6m1 6 5-13 5 13m-8-4h6",
+  explain: "M9 21h6M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9Z",
+};
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("icon");
+  const path = document.createElementNS(svg.namespaceURI, "path");
+  path.setAttribute("d", paths[name]);
+  svg.append(path);
+  return svg;
+}
+for (const [id, name] of [["open-memory", "memory"], ["settings", "settings"],
+  ["choose-photo", "photo"], ["send", "send"]]) $(id).prepend(icon(name));
+document.querySelector(".privacy > summary").prepend(icon("privacy"));
+document.querySelectorAll(".limits summary").forEach(item => item.prepend(icon("limits")));
+
 function drawSidebar() {
   drawGroqLimits();
   drawGeminiLimits();
@@ -82,10 +123,12 @@ function drawSidebar() {
       chatId = state.chats.find((chat) => chat.project_id === projectId)?.id;
       await select();
     }, project.id === projectId));
+    navigation.lastElementChild.title = project.title;
+    navigation.lastElementChild.prepend(icon("folder"));
     if (project.id !== projectId) continue;
     const list = document.createElement("div");
     list.className = "chat-list";
-    list.append(button("+ Новый чат", "chat new-chat", newChat));
+
     for (const chat of state.chats.filter((item) => item.project_id === projectId)) {
       const row = document.createElement("div");
       row.className = "chat-row";
@@ -107,6 +150,7 @@ function drawSidebar() {
       });
       remove.setAttribute("aria-label", `Удалить чат «${chat.title}»`);
       remove.title = "Удалить чат";
+      open.title = chat.title;
       row.append(open, remove);
       list.append(row);
     }
@@ -116,6 +160,7 @@ function drawSidebar() {
   $("project-name").textContent = project?.title || "DevChat";
   $("project-status").textContent = project?.cloud ? "Онлайн · только для разрешённых данных" : "Демо · без отправки в интернет";
   $("cloud").textContent = project?.cloud ? "Выключить онлайн" : "Включить онлайн";
+  $("project-status").classList.toggle("online", Boolean(project?.cloud));
   $("cloud").disabled = fromWiFi;
   if (fromWiFi) $("cloud").title = "Режим проекта меняется на Windows-ПК";
   $("allow-gemini").checked = Boolean(project?.gemini_reserve);
@@ -205,23 +250,27 @@ function drawMessages(messages) {
     const heading = document.createElement("h2");
     heading.textContent = "С чем помочь?";
     const description = document.createElement("p");
-    description.textContent = "Напиши задачу своими словами. В режиме «Авто» модель выбирается сама.";
+    const online = state.projects.find(item => item.id === projectId)?.cloud;
+    description.textContent = online
+      ? "Выбери пример или напиши свой вопрос."
+      : "Сейчас открыт демо-чат. Для ответов моделей включи онлайн в новом проекте.";
     const suggestions = document.createElement("div");
     suggestions.className = "suggestions";
     const prompts = [
-      ["Перевести текст", "Переведи на казахский: Начать урок"],
-      ["Разобрать ошибку", "Разбери ошибку Django: приложение не видит новую миграцию."],
+      ["code", "Разобрать код", "Разбери ошибку Django: приложение не видит новую миграцию."],
+      ["translate", "Перевести текст", "Переведи на казахский: Начать урок"],
+      ["explain", online ? "Объяснить тему" : "Проверить резерв",
+        online ? "Объясни на простом примере, как работает API." : "Проверить переключение"],
     ];
-    if (!state.projects.find((item) => item.id === projectId)?.cloud) {
-      prompts.push(["Попробовать резерв", "Проверить переключение"]);
-    }
-    for (const [label, prompt] of prompts) {
-      suggestions.append(button(label, "", () => {
+    for (const [symbol, label, prompt] of prompts) {
+      const suggestion = button(label, "", () => {
         $("prompt").value = prompt;
         $("prompt").focus();
-      }));
+      });
+      suggestion.prepend(icon(symbol));
+      suggestions.append(suggestion);
     }
-    welcome.append(heading, description, suggestions);
+    welcome.append($("landscape").content.cloneNode(true), heading, description, suggestions);
     thread.append(welcome);
   }
   for (const message of messages) {
@@ -259,10 +308,24 @@ function drawMessages(messages) {
     }
     thread.append(article);
   }
-  $("conversation").scrollTop = $("conversation").scrollHeight;
+  $("conversation").scrollTop = messages.length ? $("conversation").scrollHeight : 0;
 }
 
-async function select() {
+const drafts = new Map();
+let draftId;
+async function select(keepDraft = false) {
+  const nextId = projectId + "/" + (chatId ?? "new");
+  if (draftId !== nextId) {
+    if (keepDraft) {
+      drafts.delete(draftId);
+    } else {
+      if (draftId && $("prompt").value) drafts.set(draftId, $("prompt").value);
+      $("prompt").value = drafts.get(nextId) || "";
+      drafts.delete(nextId);
+      clearPhoto();
+    }
+    draftId = nextId;
+  }
   const currentProject = projectId;
   const currentChat = chatId;
   localStorage.setItem("devchat-selection", JSON.stringify({ projectId, chatId }));
@@ -272,13 +335,13 @@ async function select() {
   if (projectId === currentProject && chatId === currentChat) drawMessages(result.messages);
 }
 
-async function newChat() {
+async function newChat(keepDraft = false) {
   const target = projectId;
   const result = await api("chats", { project: target });
   state = await api("state");
   if (target === projectId) {
     chatId = result.id;
-    await select();
+    await select(keepDraft);
     $("prompt").focus();
   }
   return result.id;
@@ -299,6 +362,7 @@ $("project-form").addEventListener("submit", async (event) => {
     projectId = result.id;
     chatId = undefined;
     $("project-dialog").close();
+    showProjects(false);
     await select();
   } catch (error) {
     $("project-dialog").close();
@@ -452,9 +516,17 @@ $("key-form").addEventListener("submit", (event) => {
     const key = $(provider).value.trim();
     if (key) values[provider] = key;
   }
+  if (!Object.keys(values).length) {
+    $("key-status").textContent = "Вставь ключ хотя бы одного сервиса.";
+    return;
+  }
   saveKeys(values);
 });
-$("clear-keys").addEventListener("click", () => saveKeys({ groq: "", openrouter: "", gemini: "" }));
+$("clear-keys").addEventListener("click", () => {
+  if (window.confirm("Удалить все сохранённые ключи моделей с этого ПК?")) {
+    saveKeys({ groq: "", openrouter: "", gemini: "" });
+  }
+});
 
 for (const [id, setting] of [["allow-gemini", "gemini-reserve"], ["share-history", "share-history"], ["auto-search", "auto-search"], ["share-memory", "share-memory"]]) {
 $(id).addEventListener("change", async event => {
@@ -513,6 +585,7 @@ $("photo-file").addEventListener("change", async event => {
     notice("Фото слишком большое. Выбери файл до 25 МБ.");
     return;
   }
+  const targetDraft = draftId;
   const url = URL.createObjectURL(file);
   $("choose-photo").disabled = true;
   $("send").disabled = true;
@@ -520,6 +593,7 @@ $("photo-file").addEventListener("change", async event => {
     const image = new Image();
     image.src = url;
     await image.decode();
+    if (draftId !== targetDraft) return;
     const scale = Math.min(1, 1800 / Math.max(image.naturalWidth, image.naturalHeight));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
@@ -549,13 +623,18 @@ $("composer").addEventListener("submit", async (event) => {
   const input = $("prompt");
   const image = photo;
   const text = input.value.trim() || (image ? "Что на фото? Прочитай видимый текст." : "");
-  if (!text || busy || !projectId || $("send").disabled) return;
+  if (busy || !projectId || $("send").disabled) return;
+  if (!text) {
+    input.focus();
+    notice("Напиши сообщение или прикрепи фото.");
+    return;
+  }
   busy = true;
   $("send").disabled = true;
   input.readOnly = true;
   let pending;
   try {
-    const id = chatId || await newChat();
+    const id = chatId || await newChat(true);
     const history = await api("chats/" + id);
     drawMessages([...history.messages, { role: "user", content: text }]);
     pending = true;
