@@ -1,5 +1,7 @@
 # DevChat
 
+[![Windows tests](https://github.com/Tota-tota/DevChat/actions/workflows/windows-tests.yml/badge.svg?branch=main&event=push)](https://github.com/Tota-tota/DevChat/actions/workflows/windows-tests.yml)
+
 DevChat — локальный чат для Windows с проектами, историей, памятью проекта, веб-поиском и режимами для разных задач. Онлайн-ответы требуют ключа поставщика модели.
 
 ## Запуск
