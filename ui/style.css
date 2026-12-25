@@ -266,3 +266,16 @@ dialog input, dialog select, dialog form { min-width: 0; width: 100%; }
   .welcome { padding: 8px 0; }
   .welcome p { margin-bottom: 10px; }
 }
+
+.message-actions { display: flex; flex-wrap: wrap; margin-top: 9px; }
+.message-actions button {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  padding: 5px 10px;
+  font-size: 12px;
+}
+.message-actions button:hover { color: var(--text); }
+@media (max-width: 650px) {
+  .message-actions button { min-height: 44px; }
+}

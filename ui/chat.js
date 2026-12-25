@@ -306,6 +306,31 @@ function drawMessages(messages) {
       sources.append(summary, list);
       article.append(sources);
     }
+    const actions = document.createElement("div");
+    actions.className = "message-actions";
+    if (message.role === "assistant") {
+      const copy = button("Копировать ответ", "", async () => {
+        try {
+          await navigator.clipboard.writeText(message.content);
+          notice("Ответ скопирован.");
+        } catch {
+          notice("Не удалось скопировать ответ. Выдели и скопируй текст вручную.");
+        }
+      });
+      actions.append(copy);
+    } else if (message.role === "user") {
+      actions.append(button("В поле ввода", "", () => {
+        const input = $("prompt");
+        const text = message.content.replace(/\n\n\[Фото приложено\]$/, "");
+        const previous = input.value.trimEnd();
+        if (text && previous !== text) {
+          input.value = [previous, text].filter(Boolean).join("\n\n").slice(0, input.maxLength);
+        }
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      }));
+    }
+    if (actions.childElementCount) article.append(actions);
     thread.append(article);
   }
   $("conversation").scrollTop = messages.length ? $("conversation").scrollHeight : 0;
