@@ -10,6 +10,8 @@ const labels = {
 let state = { projects: [], chats: [], providers: [] };
 let projectId;
 let chatId;
+let loadedChatId;
+let loadedMessages = [];
 let busy = false;
 let photo = null;
 const fromWiFi = location.protocol === "https:";
@@ -353,11 +355,17 @@ async function select(keepDraft = false) {
   }
   const currentProject = projectId;
   const currentChat = chatId;
+  loadedChatId = undefined;
+  loadedMessages = [];
   localStorage.setItem("devchat-selection", JSON.stringify({ projectId, chatId }));
   notice();
   drawSidebar();
   const result = currentChat ? await api("chats/" + currentChat) : { messages: [] };
-  if (projectId === currentProject && chatId === currentChat) drawMessages(result.messages);
+  if (projectId === currentProject && chatId === currentChat) {
+    loadedChatId = currentChat;
+    loadedMessages = result.messages;
+    drawMessages(result.messages);
+  }
 }
 
 async function newChat(keepDraft = false) {
@@ -570,6 +578,50 @@ $(id).addEventListener("change", async event => {
 });
 }
 
+function safeFilename(title) {
+  const cleaned = (title || "Чат")
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^[.\s]+|[.\s]+$/g, "");
+  if (!cleaned || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(cleaned)) {
+    return "devchat-chat.md";
+  }
+  return cleaned.slice(0, 80).replace(/[.\s]+$/, "") + ".md";
+}
+
+$("export-chat").addEventListener("click", async () => {
+  if (busy) return;
+  if (!chatId || loadedChatId !== chatId || !loadedMessages.length) {
+    notice("В этом чате пока нет сообщений для экспорта.");
+    return;
+  }
+  const targetChat = chatId;
+  const chat = state.chats.find((item) => item.id === targetChat);
+  $("export-chat").disabled = true;
+  try {
+    const response = await fetch("/api/chats/" + targetChat + "/export");
+    if (!response.ok) {
+      const result = await response.json().catch(() => ({}));
+      throw new Error(result.error || "Не удалось экспортировать чат.");
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = safeFilename(chat?.title);
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    notice("Чат экспортирован в Markdown.");
+  } catch (error) {
+    notice(error.message);
+  } finally {
+    $("export-chat").disabled = false;
+  }
+});
+
 $("cloud").addEventListener("click", async () => {
   if (busy) return;
   const project = state.projects.find((item) => item.id === projectId);
@@ -669,12 +721,16 @@ $("composer").addEventListener("submit", async (event) => {
     const result = await api("chats/" + id + "/messages", data);
     input.value = "";
     clearPhoto();
+    loadedChatId = id;
+    loadedMessages = result.messages;
     drawMessages(result.messages);
     notice(result.notice);
   } catch (error) {
     if (pending && chatId) {
       try {
         const result = await api("chats/" + chatId);
+        loadedChatId = chatId;
+        loadedMessages = result.messages;
         drawMessages(result.messages);
         if (result.messages.at(-1)?.content === text && result.messages.at(-1)?.role === "user") input.value = "";
       } catch {

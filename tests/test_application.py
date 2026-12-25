@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from devchat.application import App
+from devchat.export import format_chat_markdown, safe_export_filename
 from devchat.http_server import DevChatServer, handler_for
 from devchat.quota import pacific_quota_window
 from devchat.models import CODE, COMPLEX_CODE, FAST, GEMINI, GLM, RESERVE, SMART
@@ -547,6 +548,134 @@ class AppTests(unittest.TestCase):
             self.assertEqual(upstream.call_args.args[0], FAST)
             self.assertEqual(len(upstream.call_args.args[2]), 2)
             self.assertEqual(result[-1]["content"], "Ответ модели")
+
+    def test_export_markdown_preserves_order_code_tables_sources_and_privacy(self):
+        with tempfile.TemporaryDirectory() as folder:
+            long_reply = (
+                "Вот длинный разбор на кириллице.\n\n"
+                "```python\n"
+                "def greet(name: str) -> str:\n"
+                "    return f'Привет, {name}!'\n"
+                "```\n\n"
+                "| Этап | Статус |\n"
+                "| --- | --- |\n"
+                "| Проверка | Готово |\n\n"
+                + ("Дополнительная строка описания.\n" * 40)
+            ).strip()
+            upstream = Mock(side_effect=[long_reply, "Второй ответ по резерву.", "Ответ второго чата"])
+            app = App(Path(folder) / "test.sqlite3", Router(upstream))
+            app.update_keys({
+                "groq": "gsk_export_secret_1234567890",
+                "openrouter": "sk-or-v1-export-secret-123456",
+                "gemini": "AIzaExportSecret1234567890",
+            })
+            app.post("/api/openrouter/model", {"model": "z-ai/glm-5.3:free"})
+            app.post("/api/gemini/model", {"model": "gemini-3.8-flash"})
+            project = app.post("/api/projects", {"title": "Экспорт"})["id"]
+            app.post(f"/api/projects/{project}/cloud", {"cloud": True})
+            app.post(f"/api/projects/{project}/memory/add", {"note": "Секретная заметка проекта"})
+
+            empty_chat = app.post("/api/chats", {"project": project})["id"]
+            empty_title, empty_md = app.export_chat(empty_chat)
+            self.assertEqual(empty_title, "Новый чат")
+            self.assertIn("# Новый чат", empty_md)
+            self.assertIn("Сообщений пока нет", empty_md)
+
+            first_chat = app.post("/api/chats", {"project": project})["id"]
+            sources = [
+                {"title": "Документация [Python]", "url": "https://docs.python.org/3/"},
+                {"title": "Опасная ссылка", "url": "javascript:alert(1)"},
+                {"title": "С паролем", "url": "https://user:pass@example.org/"},
+            ]
+            with (patch("devchat.conversation.search", return_value=sources),
+                  patch("devchat.web_search.read_page", return_value="Python docs")):
+                app.post_message(first_chat, "/поиск Разбор кода на кириллице: таблица и функция?", "python")
+            app.post_message(first_chat, "Уточни второй шаг", "python")
+
+            second_chat = app.post("/api/chats", {"project": project})["id"]
+            app.post_message(second_chat, "Сообщение второго чата", "daily")
+
+            calls_before_export = upstream.call_count
+            title_one, md_one = app.export_chat(first_chat)
+            title_two, md_two = app.export_chat(second_chat)
+            self.assertEqual(upstream.call_count, calls_before_export)
+
+            self.assertTrue(title_one.startswith("/поиск Разбор кода на кириллице"))
+            self.assertIn(f"# {title_one}", md_one)
+            self.assertIn("## Пользователь", md_one)
+            self.assertIn("## Ассистент", md_one)
+            self.assertIn("```python\ndef greet(name: str) -> str:\n    return f'Привет, {name}!'\n```", md_one)
+            self.assertIn("| Этап | Статус |\n| --- | --- |\n| Проверка | Готово |", md_one)
+            self.assertIn("1. [Документация \\[Python\\]](https://docs.python.org/3/)", md_one)
+            self.assertNotIn("javascript:alert", md_one)
+            self.assertNotIn("user:pass", md_one)
+            self.assertLess(md_one.index("Разбор кода на кириллице: таблица и функция?"), md_one.index("Вот длинный разбор"))
+            self.assertLess(md_one.index("Вот длинный разбор"), md_one.index("Уточни второй шаг"))
+            self.assertLess(md_one.index("Уточни второй шаг"), md_one.index("Второй ответ по резерву."))
+
+            for leaked in (
+                "gsk_export_secret_1234567890",
+                "sk-or-v1-export-secret-123456",
+                "AIzaExportSecret1234567890",
+                "z-ai/glm-5.3:free",
+                "gemini-3.8-flash",
+                "Не приписывай себе реальный личный опыт",
+                "Секретная заметка проекта",
+                "Сообщение второго чата",
+                "Ответ второго чата",
+            ):
+                self.assertNotIn(leaked, md_one)
+
+            self.assertIn(f"# {title_two}", md_two)
+            self.assertIn("Сообщение второго чата", md_two)
+            self.assertNotIn("Вот длинный разбор", md_two)
+            self.assertNotIn("Уточни второй шаг", md_two)
+
+    def test_export_markdown_closes_unclosed_fence_and_sanitizes_filenames(self):
+        md = format_chat_markdown("Тест", [
+            {"role": "assistant", "content": "```python\nprint('hi')", "mode": "python", "model": "Демо", "fallback": 0, "sources": []},
+            {"role": "user", "content": "Следующий вопрос", "sources": []},
+        ])
+        self.assertIn("```python\nprint('hi')\n```", md)
+        self.assertIn("## Пользователь\n\nСледующий вопрос", md)
+        self.assertEqual(safe_export_filename('Кириллица: тест? / 1*2'), "Кириллица тест 1 2.md")
+        self.assertEqual(safe_export_filename("CON"), "devchat-chat.md")
+
+    def test_export_endpoint_returns_utf8_markdown_and_respects_lan_auth(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = App(Path(folder) / "test.sqlite3")
+            chat = app.post("/api/chats", {"project": 1})["id"]
+            app.post_message(chat, "Привет из кириллицы", "auto")
+            with DevChatServer(("127.0.0.1", 0), handler_for(app, "127.0.0.1", "test-password")) as server:
+                worker = threading.Thread(target=server.serve_forever, daemon=True)
+                worker.start()
+                port = server.server_port
+                auth = {"Authorization": "Basic " + base64.b64encode(b"devchat:test-password").decode()}
+
+                def get(path, headers=None):
+                    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    try:
+                        connection.request("GET", path, headers=headers or {})
+                        response = connection.getresponse()
+                        body = response.read()
+                        return response.status, dict(response.getheaders()), body
+                    finally:
+                        connection.close()
+
+                try:
+                    self.assertEqual(get(f"/api/chats/{chat}/export")[0], 401)
+                    self.assertEqual(get("/api/chats/999999/export", auth)[0], 404)
+                    status, headers, body = get(f"/api/chats/{chat}/export", auth)
+                    self.assertEqual(status, 200)
+                    self.assertEqual(headers["Content-Type"], "text/markdown; charset=utf-8")
+                    self.assertIn("filename*=UTF-8''", headers["Content-Disposition"])
+                    text = body.decode("utf-8")
+                    self.assertIn("# Привет из кириллицы", text)
+                    self.assertIn("## Пользователь", text)
+                    self.assertIn("## Ассистент", text)
+                finally:
+                    server.shutdown()
+                    worker.join()
 
 
 if __name__ == "__main__":

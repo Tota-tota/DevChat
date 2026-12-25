@@ -63,7 +63,10 @@
     <header>
       <button id="toggle-projects" type="button" aria-controls="project-sidebar" aria-expanded="false" aria-label="Проекты">☰</button>
       <div class="project-header"><h1 id="project-name">Мой проект</h1><span id="project-status" class="muted">Демо · без отправки в интернет</span></div>
-      <button id="cloud" type="button">Включить онлайн</button>
+      <div class="header-actions">
+        <button id="export-chat" type="button">Экспорт в Markdown</button>
+        <button id="cloud" type="button">Включить онлайн</button>
+      </div>
     </header>
     <section id="conversation" class="conversation" aria-label="Переписка">
       <div id="thread" class="thread"></div>
