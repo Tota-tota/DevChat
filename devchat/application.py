@@ -4,6 +4,7 @@ import threading
 
 from .api import dispatch_post
 from .conversation import send_message
+from .export import format_chat_markdown
 from .models import GEMINI, GEMINI_FREE_MODELS, OPENROUTER_FREE_MODELS, RESERVE
 from .privacy import SENSITIVE, contains_api_key
 from .quota import pacific_quota_window
@@ -73,6 +74,18 @@ class App:
                 (chat,),
             )
             return [dict(row, sources=json.loads(row["sources"])) for row in rows]
+
+    def export_chat(self, chat):
+        with self.db() as db:
+            row = db.execute("SELECT title FROM chats WHERE id = ?", (chat,)).fetchone()
+            if row is None:
+                return None
+            rows = db.execute(
+                "SELECT role, content, mode, model, fallback, sources FROM messages WHERE chat_id = ? ORDER BY id",
+                (chat,),
+            )
+            messages = [dict(item, sources=json.loads(item["sources"])) for item in rows]
+        return row["title"], format_chat_markdown(row["title"], messages)
 
     @staticmethod
     def list_memory(db, project):
