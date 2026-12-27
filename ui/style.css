@@ -191,7 +191,8 @@ h1 { font-size: 17px; font-weight: 600; }
 #project-status { display: block; margin-top: 4px; font-size: 12px; }
 #project-status::before { content: ""; display: inline-block; width: 7px; height: 7px; background: var(--muted); border-radius: 50%; margin-right: 7px; }
 #project-status.online::before { background: var(--accent); }
-#cloud { font-size: 13px; padding: 9px 14px; border-radius: 20px; background: transparent; }
+.header-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+#export-chat, #cloud { font-size: 13px; padding: 9px 14px; border-radius: 20px; background: transparent; }
 .thread, footer { width: min(100%, 850px); max-width: 850px; min-width: 0; }
 .thread { gap: 30px; }
 .welcome { text-align: center; padding-bottom: 24px; }
@@ -238,9 +239,11 @@ dialog input, dialog select, dialog form { min-width: 0; width: 100%; }
   #projects { overflow-y: auto; flex: 1 0 155px; }
 }
 @media (max-width: 650px) {
-  header { padding: max(10px,env(safe-area-inset-top)) 10px 10px; }
+  header { flex-wrap: wrap; padding: max(10px,env(safe-area-inset-top)) 10px 10px; }
   #toggle-projects { width: 40px; font-size: 18px; background: transparent; border: 0; }
-  #cloud { font-size: 12px; padding: 6px 8px; border-radius: 12px; }
+  .project-header { flex: 1 1 140px; min-width: 0; }
+  .header-actions { margin-left: auto; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+  #export-chat, #cloud { min-height: 44px; font-size: 12px; padding: 6px 10px; border-radius: 12px; max-width: none; }
   .project-header h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #project-status { font-size: 11px; }
   .chat-row { grid-template-columns: minmax(0, 1fr) 44px; }

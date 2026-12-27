@@ -9,6 +9,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from .export import safe_export_filename
 from .upstream import ChatError
 
 
@@ -67,10 +68,16 @@ def handler_for(app, lan_address=None, password=None, dns=None):
         def log_message(self, *_args):
             pass
 
-        def write(self, status, raw, mime):
+        def write(self, status, raw, mime, filename=None):
             self.send_response(status)
             self.send_header("Content-Type", mime + "; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
+            if filename is not None:
+                encoded_name = urllib.parse.quote(filename, safe="")
+                self.send_header(
+                    "Content-Disposition",
+                    f'attachment; filename="devchat-chat.md"; filename*=UTF-8\'\'{encoded_name}',
+                )
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
@@ -125,6 +132,13 @@ def handler_for(app, lan_address=None, password=None, dns=None):
                     self.json(404, {"error": "Проект не найден."})
                 else:
                     self.json(200, {"notes": notes})
+            elif match := re.fullmatch(r"/api/chats/(\d+)/export", path):
+                exported = app.export_chat(int(match[1]))
+                if exported is None:
+                    self.json(404, {"error": "Чат не найден."})
+                else:
+                    title, markdown = exported
+                    self.write(200, markdown.encode("utf-8"), "text/markdown", safe_export_filename(title))
             elif match := re.fullmatch(r"/api/chats/(\d+)", path):
                 self.json(200, {"messages": app.messages(int(match[1]))})
             else:
