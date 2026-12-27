@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from devchat.application import App
+from devchat.context import REQUEST_BYTES, json_size
 from devchat.export import format_chat_markdown, safe_export_filename
 from devchat.http_server import DevChatServer, handler_for
 from devchat.quota import pacific_quota_window
@@ -519,7 +520,7 @@ class AppTests(unittest.TestCase):
     def test_project_history_survives_restart_and_stays_separate(self):
         with tempfile.TemporaryDirectory() as folder:
             filename = Path(folder) / "test.sqlite3"
-            upstream = Mock()
+            upstream = Mock(return_value="Ответ модели")
             app = App(filename, Router(upstream))
             first = app.post("/api/chats", {"project": 1})["id"]
             project = app.post("/api/projects", {"title": "Unity"})["id"]
@@ -529,9 +530,89 @@ class AppTests(unittest.TestCase):
             app = App(filename, Router(upstream))
             self.assertEqual(app.messages(first)[0]["content"], "Мой закрытый пример")
             self.assertEqual(app.messages(second)[-1]["fallback"], 1)
-            with self.assertRaisesRegex(ChatError, "новый проект"):
-                app.post(f"/api/projects/{project}/cloud", {"cloud": True})
             upstream.assert_not_called()
+            app.update_keys({"groq": "fake"})
+            app.post(f"/api/projects/{project}/share-history", {"enabled": True})
+            app.post(f"/api/projects/{project}/memory/add", {"note": "Локальная заметка проекта"})
+            app.post(f"/api/projects/{project}/share-memory", {"enabled": True})
+            app.post(f"/api/projects/{project}/cloud", {"cloud": True})
+            app.post_message(second, "Продолжим работу", "daily")
+            messages = upstream.call_args.args[2]
+            self.assertEqual([message["role"] for message in messages], ["system", "user"])
+            self.assertNotIn("Локальная заметка проекта", messages[0]["content"])
+            self.assertEqual(messages[-1]["content"], "Продолжим работу")
+
+            app.post(f"/api/projects/{project}/share-history", {"enabled": True})
+            app.post_message(second, "Следующий шаг", "daily")
+            sent = [message["content"] for message in upstream.call_args.args[2]]
+            self.assertIn("Проверить переключение", sent)
+            self.assertNotIn(app.messages(second)[1]["content"], sent)
+            self.assertNotIn("Мой закрытый пример", sent)
+
+    def test_delete_project_removes_only_its_chats_and_notes_and_never_reuses_id(self):
+        with tempfile.TemporaryDirectory() as folder:
+            filename = Path(folder) / "test.sqlite3"
+            app = App(filename)
+            other = app.post("/api/projects", {"title": "Второй проект"})["id"]
+            chats = [app.post("/api/chats", {"project": project})["id"] for project in (1, other)]
+            for project, chat in zip((1, other), chats):
+                app.post_message(chat, "Пример сообщения", "daily")
+                app.post(f"/api/projects/{project}/memory/add", {"note": "Заметка"})
+            app.active.add(chats[0])
+            with self.assertRaisesRegex(ChatError, "Дождись ответа"):
+                app.post("/api/projects/1/delete", {})
+            self.assertEqual(len(app.messages(chats[0])), 2)
+            app.active.clear()
+
+            self.assertEqual(app.post("/api/projects/1/delete", {}), {"ok": True})
+            self.assertIsNone(app.project_notes(1))
+            self.assertIsNone(app.export_chat(chats[0]))
+            self.assertEqual(len(app.project_notes(other)), 1)
+            self.assertEqual(len(app.messages(chats[1])), 2)
+            app.post(f"/api/projects/{other}/delete", {})
+            app = App(filename)
+            self.assertEqual(app.state()["projects"], [])
+            self.assertEqual(app.state()["chats"], [])
+            replacement = app.post("/api/projects", {"title": "Новый проект"})["id"]
+            self.assertGreater(replacement, other)
+
+    def test_history_excerpts_are_bounded_and_filter_private_rows(self):
+        with tempfile.TemporaryDirectory() as folder:
+            upstream = Mock(return_value="Ответ")
+            app = App(Path(folder) / "test.sqlite3", Router(upstream))
+            app.update_keys({"groq": "fixture-key"})
+            project = app.post("/api/projects", {"title": "Длинный диалог"})["id"]
+            app.post(f"/api/projects/{project}/cloud", {"cloud": True})
+            app.post(f"/api/projects/{project}/share-history", {"enabled": True})
+            chat = app.post("/api/chats", {"project": project})["id"]
+            other = app.post("/api/chats", {"project": project})["id"]
+            long_text = "Обсудили реализацию. " + "Очень длинный текст. " * 1200
+            with app.db() as db:
+                db.executemany(
+                    "INSERT INTO messages (chat_id, role, content, used_memory) VALUES (?, 'user', ?, ?)",
+                    [(chat, f"Обычный вопрос {n}", 0) for n in range(10)] + [
+                        (chat, long_text, 0),
+                        (chat, "Личная почта private@example.org", 0),
+                        (chat, "Значение fixture-key", 0),
+                        (chat, "Ответ с памятью проекта", 1),
+                        (chat, "Последнее короткое сообщение", 0),
+                        (other, "Отдельный чат", 0),
+                    ],
+                )
+            self.assertEqual(app.state()["chats"][0]["id"], other)
+            request = "Новый вопрос"
+            app.post_message(chat, request, "daily")
+            outgoing = upstream.call_args.args[2]
+            self.assertLessEqual(json_size(outgoing), REQUEST_BYTES)
+            self.assertIn("Выдержки из ранней переписки", outgoing[1]["content"])
+            self.assertIn("Обсудили реализацию.", outgoing[1]["content"])
+            self.assertIn("Последнее короткое сообщение", [item["content"] for item in outgoing])
+            self.assertEqual(outgoing[-1]["content"], request)
+            for excluded in ("private@example.org", "fixture-key", "с памятью проекта", "Отдельный чат"):
+                self.assertNotIn(excluded, str(outgoing))
+            self.assertIn(long_text, [message["content"] for message in app.messages(chat)])
+            chat_states = {item["id"]: item for item in app.state()["chats"]}
+            self.assertGreater(chat_states[chat]["last_message_id"], chat_states[other]["last_message_id"])
 
     def test_online_request_passes_only_own_chat_history(self):
         with tempfile.TemporaryDirectory() as folder:

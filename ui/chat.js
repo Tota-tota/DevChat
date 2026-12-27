@@ -10,6 +10,7 @@ const labels = {
 let state = { projects: [], chats: [], providers: [] };
 let projectId;
 let chatId;
+let lastChats = {};
 let loadedChatId;
 let loadedMessages = [];
 let busy = false;
@@ -120,13 +121,20 @@ function drawSidebar() {
   const navigation = $("projects");
   navigation.replaceChildren();
   for (const project of state.projects) {
-    navigation.append(button(project.title, "project", async () => {
+    const projectRow = document.createElement("div");
+    projectRow.className = "project-row";
+    const openProject = button(project.title, "project", async () => {
       projectId = project.id;
-      chatId = state.chats.find((chat) => chat.project_id === projectId)?.id;
+      chatId = preferredChat(projectId);
       await select();
-    }, project.id === projectId));
-    navigation.lastElementChild.title = project.title;
-    navigation.lastElementChild.prepend(icon("folder"));
+    }, project.id === projectId);
+    openProject.title = project.title;
+    openProject.prepend(icon("folder"));
+    const removeProject = button("×", "delete-project", () => deleteProject(project));
+    removeProject.setAttribute("aria-label", `Удалить проект «${project.title}»`);
+    removeProject.title = "Удалить проект";
+    projectRow.append(openProject, removeProject);
+    navigation.append(projectRow);
     if (project.id !== projectId) continue;
     const list = document.createElement("div");
     list.className = "chat-list";
@@ -143,7 +151,7 @@ function drawSidebar() {
         await api("chats/" + chat.id + "/delete", {});
         state = await api("state");
         if (chatId === chat.id) {
-          chatId = state.chats.find(item => item.project_id === projectId)?.id;
+          chatId = preferredChat(projectId);
           showProjects(false);
           await select();
         } else {
@@ -159,11 +167,19 @@ function drawSidebar() {
     navigation.append(list);
   }
   const project = state.projects.find((item) => item.id === projectId);
+  const hadNoProject = $("prompt").disabled;
+  $("prompt").disabled = !project;
+  if (!project || hadNoProject) {
+    for (const id of ["send", "new-chat", "open-memory", "choose-photo", "export-chat"]) {
+      $(id).disabled = !project;
+    }
+  }
   $("project-name").textContent = project?.title || "DevChat";
-  $("project-status").textContent = project?.cloud ? "Онлайн · только для разрешённых данных" : "Демо · без отправки в интернет";
+  $("project-status").textContent = !project ? "" : project.cloud
+    ? "Онлайн · только для разрешённых данных" : "Демо · без отправки в интернет";
   $("cloud").textContent = project?.cloud ? "Выключить онлайн" : "Включить онлайн";
   $("project-status").classList.toggle("online", Boolean(project?.cloud));
-  $("cloud").disabled = fromWiFi;
+  $("cloud").disabled = !project || fromWiFi;
   if (fromWiFi) $("cloud").title = "Режим проекта меняется на Windows-ПК";
   $("allow-gemini").checked = Boolean(project?.gemini_reserve);
   $("allow-gemini").disabled = !project || fromWiFi;
@@ -175,6 +191,38 @@ function drawSidebar() {
     $(id).checked = Boolean(project?.[key]);
     $(id).disabled = !project || fromWiFi;
   }
+}
+
+function mostRecentChat(chats) {
+  return chats.reduce((latest, chat) =>
+    (chat.last_message_id || 0) > (latest?.last_message_id || 0) ? chat : latest, undefined) || chats[0];
+}
+
+function preferredChat(id, savedId = lastChats[id]) {
+  const chats = state.chats.filter(chat => chat.project_id === id);
+  return chats.find(chat => chat.id === savedId)?.id ?? mostRecentChat(chats)?.id;
+}
+
+async function deleteProject(project) {
+  if (!window.confirm(`Удалить проект «${project.title}», все его чаты и заметки? Отменить удаление нельзя.`)) return;
+  await api("projects/" + project.id + "/delete", {});
+  state = await api("state");
+  delete lastChats[project.id];
+  for (const id of drafts.keys()) {
+    if (id.startsWith(project.id + "/")) drafts.delete(id);
+  }
+  if (projectId === project.id) {
+    draftId = undefined;
+    $("prompt").value = "";
+    clearPhoto();
+    projectId = mostRecentChat(state.chats)?.project_id ?? state.projects[0]?.id;
+    chatId = preferredChat(projectId);
+    await select();
+  } else {
+    rememberSelection();
+    drawSidebar();
+  }
+  notice("Проект удалён.");
 }
 
 function drawGroqLimits() {
@@ -250,12 +298,18 @@ function drawMessages(messages) {
     const welcome = document.createElement("div");
     welcome.className = "welcome";
     const heading = document.createElement("h2");
-    heading.textContent = "С чем помочь?";
+    heading.textContent = projectId ? "С чем помочь?" : "Нет проектов";
     const description = document.createElement("p");
+    if (!projectId) {
+      description.textContent = "Создай проект, чтобы начать переписку.";
+      welcome.append(heading, description, button("Создать проект", "primary", () => $("new-project").click()));
+      thread.append(welcome);
+      return;
+    }
     const online = state.projects.find(item => item.id === projectId)?.cloud;
     description.textContent = online
       ? "Выбери пример или напиши свой вопрос."
-      : "Сейчас открыт демо-чат. Для ответов моделей включи онлайн в новом проекте.";
+      : "Сейчас открыт демо-чат. Для ответов моделей включи онлайн в этом проекте.";
     const suggestions = document.createElement("div");
     suggestions.className = "suggestions";
     const prompts = [
@@ -340,6 +394,16 @@ function drawMessages(messages) {
 
 const drafts = new Map();
 let draftId;
+function rememberSelection() {
+  if (chatId) lastChats[projectId] = chatId;
+  else if (projectId) delete lastChats[projectId];
+  try {
+    localStorage.setItem("devchat-selection", JSON.stringify({ projectId, chatId, byProject: lastChats }));
+  } catch {
+    // Selection still works when the browser blocks local storage.
+  }
+}
+
 async function select(keepDraft = false) {
   const nextId = projectId + "/" + (chatId ?? "new");
   if (draftId !== nextId) {
@@ -357,7 +421,7 @@ async function select(keepDraft = false) {
   const currentChat = chatId;
   loadedChatId = undefined;
   loadedMessages = [];
-  localStorage.setItem("devchat-selection", JSON.stringify({ projectId, chatId }));
+  rememberSelection();
   notice();
   drawSidebar();
   const result = currentChat ? await api("chats/" + currentChat) : { messages: [] };
@@ -628,7 +692,7 @@ $("cloud").addEventListener("click", async () => {
     $("settings").click();
     return;
   }
-  if (!project.cloud && !window.confirm("Сообщения и история новых чатов этого проекта будут отправляться подключённым сервисам. Используй только данные, которыми можно делиться. Включить онлайн-ответы?")) return;
+  if (!project.cloud && !window.confirm("Новые сообщения проекта будут отправляться подключённым сервисам. Для продолжения по прошлой переписке включи передачу истории в «Приватности». Включить онлайн-ответы?")) return;
   try {
     await api("projects/" + project.id + "/cloud", { cloud: !project.cloud });
     state = await api("state");
@@ -761,9 +825,12 @@ async function start() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem("devchat-selection") || "{}") || {}; }
   catch { /* Start with the first project if browser storage is unavailable. */ }
-  projectId = state.projects.find((project) => project.id === saved.projectId)?.id || state.projects[0]?.id;
-  const chats = state.chats.filter((chat) => chat.project_id === projectId);
-  chatId = chats.find((chat) => chat.id === saved.chatId)?.id || chats[0]?.id;
+  if (saved.byProject && typeof saved.byProject === "object" && !Array.isArray(saved.byProject)) {
+    lastChats = saved.byProject;
+  }
+  const savedProject = state.projects.find(project => project.id === saved.projectId);
+  projectId = savedProject?.id ?? mostRecentChat(state.chats)?.project_id ?? state.projects[0]?.id;
+  chatId = preferredChat(projectId, savedProject ? saved.chatId ?? lastChats[projectId] : undefined);
   await select();
 }
 start().catch((error) => notice(error.message));

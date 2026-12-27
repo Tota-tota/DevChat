@@ -166,11 +166,14 @@ button:hover:not(:disabled), select:hover { background-color: #24353d; }
 .project[aria-current] .icon { color: inherit; }
 .chat-list { border-left: 1px solid var(--line); margin: 3px 0 8px 19px; padding-left: 8px; }
 .chat-list:empty { display:none; }
+.project-row { display: grid; grid-template-columns: minmax(0, 1fr) 32px; align-items: center; }
 .chat-row { border-radius: 8px; grid-template-columns: minmax(0, 1fr) 32px; }
 .chat-row:has([aria-current]) { background: var(--raised); }
 .chat[aria-current] { color: var(--text); background: transparent; border-color: transparent; }
 .chat { padding: 9px; }
-.delete-chat { border: none; font-size: 16px; }
+.delete-chat, .delete-project { border: none; font-size: 16px; }
+.delete-project { min-height: 36px; padding: 4px; background: transparent; color: var(--muted); }
+.delete-project:hover, .delete-project:focus-visible { color: #ffaaa0; }
 .tools { margin-top: auto; border-top: 1px solid var(--line); padding-top: 10px; }
 .tools > button:not([hidden]), .tools > details > summary {
   display: flex; align-items: center; gap: 11px; width: 100%; min-height: 42px;
@@ -246,7 +249,8 @@ dialog input, dialog select, dialog form { min-width: 0; width: 100%; }
   #export-chat, #cloud { min-height: 44px; font-size: 12px; padding: 6px 10px; border-radius: 12px; max-width: none; }
   .project-header h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #project-status { font-size: 11px; }
-  .chat-row { grid-template-columns: minmax(0, 1fr) 44px; }
+  .chat-row, .project-row { grid-template-columns: minmax(0, 1fr) 44px; }
+  .delete-project { min-height: 44px; }
   .sidebar button, .tools > details > summary, dialog button { min-height: 44px; }
   #new-project { width: 44px; }
   .sidebar.is-open { top: var(--header-height, 76px); padding-bottom: 24px; }
