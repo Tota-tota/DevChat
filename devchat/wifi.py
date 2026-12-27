@@ -40,18 +40,7 @@ def watch_wifi(app, folder, stop):
         return
     lan = None
     try:
-        settings = json.loads(config.read_text(encoding="utf-8-sig"))
-        address = ipaddress.IPv4Address(settings["address"])
-        if not any(address in ipaddress.IPv4Network(n) for n in
-                   ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")):
-            raise ValueError()
-        network = ipaddress.IPv4Network(f"{address}/24", strict=False)
-        password = (folder / "lan-password.txt").read_text(encoding="ascii").strip()
-        if not re.fullmatch(r"[A-Za-z0-9_-]{20,128}", password):
-            raise ValueError()
-        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        tls.minimum_version = ssl.TLSVersion.TLSv1_2
-        tls.load_cert_chain(folder / "lan-server.pem", folder / "lan-server-key.pem")
+        settings, network, password, tls = _load_wifi_config(folder, config)
         while not stop.is_set():
             try:
                 ip = home_ip(settings, network)
@@ -76,3 +65,19 @@ def watch_wifi(app, folder, stop):
         if lan:
             lan.shutdown()
             lan.server_close()
+
+
+def _load_wifi_config(folder, config):
+    settings = json.loads(config.read_text(encoding="utf-8-sig"))
+    address = ipaddress.IPv4Address(settings["address"])
+    if not any(address in ipaddress.IPv4Network(n) for n in
+               ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")):
+        raise ValueError()
+    network = ipaddress.IPv4Network(f"{address}/24", strict=False)
+    password = (folder / "lan-password.txt").read_text(encoding="ascii").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{20,128}", password):
+        raise ValueError()
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.minimum_version = ssl.TLSVersion.TLSv1_2
+    tls.load_cert_chain(folder / "lan-server.pem", folder / "lan-server-key.pem")
+    return settings, network, password, tls

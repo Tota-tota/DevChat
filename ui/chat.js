@@ -121,52 +121,64 @@ function drawSidebar() {
   const navigation = $("projects");
   navigation.replaceChildren();
   for (const project of state.projects) {
-    const projectRow = document.createElement("div");
-    projectRow.className = "project-row";
-    const openProject = button(project.title, "project", async () => {
-      projectId = project.id;
-      chatId = preferredChat(projectId);
-      await select();
-    }, project.id === projectId);
-    openProject.title = project.title;
-    openProject.prepend(icon("folder"));
-    const removeProject = button("×", "delete-project", () => deleteProject(project));
-    removeProject.setAttribute("aria-label", `Удалить проект «${project.title}»`);
-    removeProject.title = "Удалить проект";
-    projectRow.append(openProject, removeProject);
-    navigation.append(projectRow);
-    if (project.id !== projectId) continue;
-    const list = document.createElement("div");
-    list.className = "chat-list";
-
-    for (const chat of state.chats.filter((item) => item.project_id === projectId)) {
-      const row = document.createElement("div");
-      row.className = "chat-row";
-      const open = button(chat.title, "chat", async () => {
-        chatId = chat.id;
-        await select();
-      }, chat.id === chatId);
-      const remove = button("×", "delete-chat", async () => {
-        if (!window.confirm(`Удалить чат «${chat.title}» и все его сообщения? Отменить удаление нельзя.`)) return;
-        await api("chats/" + chat.id + "/delete", {});
-        state = await api("state");
-        if (chatId === chat.id) {
-          chatId = preferredChat(projectId);
-          showProjects(false);
-          await select();
-        } else {
-          drawSidebar();
-        }
-      });
-      remove.setAttribute("aria-label", `Удалить чат «${chat.title}»`);
-      remove.title = "Удалить чат";
-      open.title = chat.title;
-      row.append(open, remove);
-      list.append(row);
-    }
-    navigation.append(list);
+    navigation.append(projectNavigationRow(project));
+    if (project.id === projectId) navigation.append(chatNavigationList(project.id));
   }
   const project = state.projects.find((item) => item.id === projectId);
+  drawProjectActions(project);
+  drawProjectPermissions(project);
+}
+
+function projectNavigationRow(project) {
+  const projectRow = document.createElement("div");
+  projectRow.className = "project-row";
+  const openProject = button(project.title, "project", async () => {
+    projectId = project.id;
+    chatId = preferredChat(projectId);
+    await select();
+  }, project.id === projectId);
+  openProject.title = project.title;
+  openProject.prepend(icon("folder"));
+  const removeProject = button("×", "delete-project", () => deleteProject(project));
+  removeProject.setAttribute("aria-label", `Удалить проект «${project.title}»`);
+  removeProject.title = "Удалить проект";
+  projectRow.append(openProject, removeProject);
+  return projectRow;
+}
+
+function chatNavigationList(id) {
+  const list = document.createElement("div");
+  list.className = "chat-list";
+
+  for (const chat of state.chats.filter((item) => item.project_id === id)) {
+    const row = document.createElement("div");
+    row.className = "chat-row";
+    const open = button(chat.title, "chat", async () => {
+      chatId = chat.id;
+      await select();
+    }, chat.id === chatId);
+    const remove = button("×", "delete-chat", async () => {
+      if (!window.confirm(`Удалить чат «${chat.title}» и все его сообщения? Отменить удаление нельзя.`)) return;
+      await api("chats/" + chat.id + "/delete", {});
+      state = await api("state");
+      if (chatId === chat.id) {
+        chatId = preferredChat(projectId);
+        showProjects(false);
+        await select();
+      } else {
+        drawSidebar();
+      }
+    });
+    remove.setAttribute("aria-label", `Удалить чат «${chat.title}»`);
+    remove.title = "Удалить чат";
+    open.title = chat.title;
+    row.append(open, remove);
+    list.append(row);
+  }
+  return list;
+}
+
+function drawProjectActions(project) {
   const hadNoProject = $("prompt").disabled;
   $("prompt").disabled = !project;
   if (!project || hadNoProject) {
@@ -181,6 +193,9 @@ function drawSidebar() {
   $("project-status").classList.toggle("online", Boolean(project?.cloud));
   $("cloud").disabled = !project || fromWiFi;
   if (fromWiFi) $("cloud").title = "Режим проекта меняется на Windows-ПК";
+}
+
+function drawProjectPermissions(project) {
   $("allow-gemini").checked = Boolean(project?.gemini_reserve);
   $("allow-gemini").disabled = !project || fromWiFi;
   $("gemini-permission-note").textContent = project?.gemini_reserve
@@ -294,102 +309,116 @@ $("gemini-limits").closest("details").addEventListener("toggle", async event => 
 function drawMessages(messages) {
   const thread = $("thread");
   thread.replaceChildren();
-  if (!messages.length) {
-    const welcome = document.createElement("div");
-    welcome.className = "welcome";
-    const heading = document.createElement("h2");
-    heading.textContent = projectId ? "С чем помочь?" : "Нет проектов";
-    const description = document.createElement("p");
-    if (!projectId) {
-      description.textContent = "Создай проект, чтобы начать переписку.";
-      welcome.append(heading, description, button("Создать проект", "primary", () => $("new-project").click()));
-      thread.append(welcome);
-      return;
-    }
-    const online = state.projects.find(item => item.id === projectId)?.cloud;
-    description.textContent = online
-      ? "Выбери пример или напиши свой вопрос."
-      : "Сейчас открыт демо-чат. Для ответов моделей включи онлайн в этом проекте.";
-    const suggestions = document.createElement("div");
-    suggestions.className = "suggestions";
-    const prompts = [
-      ["code", "Разобрать код", "Разбери ошибку Django: приложение не видит новую миграцию."],
-      ["translate", "Перевести текст", "Переведи на казахский: Начать урок"],
-      ["explain", online ? "Объяснить тему" : "Проверить резерв",
-        online ? "Объясни на простом примере, как работает API." : "Проверить переключение"],
-    ];
-    for (const [symbol, label, prompt] of prompts) {
-      const suggestion = button(label, "", () => {
-        $("prompt").value = prompt;
-        $("prompt").focus();
-      });
-      suggestion.prepend(icon(symbol));
-      suggestions.append(suggestion);
-    }
-    welcome.append($("landscape").content.cloneNode(true), heading, description, suggestions);
-    thread.append(welcome);
-  }
-  for (const message of messages) {
-    const article = document.createElement("article");
-    article.className = "message " + message.role;
-    const meta = document.createElement("div");
-    meta.className = "meta";
-    meta.textContent = message.role === "user" ? "Ты" : [
-      labels[message.mode], message.model, message.fallback ? "Резерв" : "",
-    ].filter(Boolean).join(" · ");
-    article.append(meta);
-    appendText(article, message.content, message.role === "assistant");
-    if (message.sources?.length) {
-      const sources = document.createElement("details");
-      sources.className = "message-sources";
-      sources.open = true;
-      const summary = document.createElement("summary");
-      summary.textContent = "Источники веб-поиска";
-      const list = document.createElement("ol");
-      for (const source of message.sources) {
-        let url;
-        try { url = new URL(source.url); } catch { continue; }
-        if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) continue;
-        const item = document.createElement("li");
-        const link = document.createElement("a");
-        link.href = url.href;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        link.textContent = source.title;
-        item.append(link);
-        list.append(item);
-      }
-      sources.append(summary, list);
-      article.append(sources);
-    }
-    const actions = document.createElement("div");
-    actions.className = "message-actions";
-    if (message.role === "assistant") {
-      const copy = button("Копировать ответ", "", async () => {
-        try {
-          await navigator.clipboard.writeText(message.content);
-          notice("Ответ скопирован.");
-        } catch {
-          notice("Не удалось скопировать ответ. Выдели и скопируй текст вручную.");
-        }
-      });
-      actions.append(copy);
-    } else if (message.role === "user") {
-      actions.append(button("В поле ввода", "", () => {
-        const input = $("prompt");
-        const text = message.content.replace(/\n\n\[Фото приложено\]$/, "");
-        const previous = input.value.trimEnd();
-        if (text && previous !== text) {
-          input.value = [previous, text].filter(Boolean).join("\n\n").slice(0, input.maxLength);
-        }
-        input.focus();
-        input.setSelectionRange(input.value.length, input.value.length);
-      }));
-    }
-    if (actions.childElementCount) article.append(actions);
-    thread.append(article);
+  if (messages.length) {
+    for (const message of messages) thread.append(messageArticle(message));
+  } else {
+    thread.append(welcomeMessage());
+    if (!projectId) return;
   }
   $("conversation").scrollTop = messages.length ? $("conversation").scrollHeight : 0;
+}
+
+function welcomeMessage() {
+  const welcome = document.createElement("div");
+  welcome.className = "welcome";
+  const heading = document.createElement("h2");
+  heading.textContent = projectId ? "С чем помочь?" : "Нет проектов";
+  const description = document.createElement("p");
+  if (!projectId) {
+    description.textContent = "Создай проект, чтобы начать переписку.";
+    welcome.append(heading, description, button("Создать проект", "primary", () => $("new-project").click()));
+    return welcome;
+  }
+  const online = state.projects.find(item => item.id === projectId)?.cloud;
+  description.textContent = online
+    ? "Выбери пример или напиши свой вопрос."
+    : "Сейчас открыт демо-чат. Для ответов моделей включи онлайн в этом проекте.";
+  const suggestions = document.createElement("div");
+  suggestions.className = "suggestions";
+  const prompts = [
+    ["code", "Разобрать код", "Разбери ошибку Django: приложение не видит новую миграцию."],
+    ["translate", "Перевести текст", "Переведи на казахский: Начать урок"],
+    ["explain", online ? "Объяснить тему" : "Проверить резерв",
+      online ? "Объясни на простом примере, как работает API." : "Проверить переключение"],
+  ];
+  for (const [symbol, label, prompt] of prompts) {
+    const suggestion = button(label, "", () => {
+      $("prompt").value = prompt;
+      $("prompt").focus();
+    });
+    suggestion.prepend(icon(symbol));
+    suggestions.append(suggestion);
+  }
+  welcome.append($("landscape").content.cloneNode(true), heading, description, suggestions);
+  return welcome;
+}
+
+function messageArticle(message) {
+  const article = document.createElement("article");
+  article.className = "message " + message.role;
+  const meta = document.createElement("div");
+  meta.className = "meta";
+  meta.textContent = message.role === "user" ? "Ты" : [
+    labels[message.mode], message.model, message.fallback ? "Резерв" : "",
+  ].filter(Boolean).join(" · ");
+  article.append(meta);
+  appendText(article, message.content, message.role === "assistant");
+  if (message.sources?.length) article.append(messageSources(message.sources));
+  const actions = messageActions(message);
+  if (actions.childElementCount) article.append(actions);
+  return article;
+}
+
+function messageSources(entries) {
+  const sources = document.createElement("details");
+  sources.className = "message-sources";
+  sources.open = true;
+  const summary = document.createElement("summary");
+  summary.textContent = "Источники веб-поиска";
+  const list = document.createElement("ol");
+  for (const source of entries) {
+    let url;
+    try { url = new URL(source.url); } catch { continue; }
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) continue;
+    const item = document.createElement("li");
+    const link = document.createElement("a");
+    link.href = url.href;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = source.title;
+    item.append(link);
+    list.append(item);
+  }
+  sources.append(summary, list);
+  return sources;
+}
+
+function messageActions(message) {
+  const actions = document.createElement("div");
+  actions.className = "message-actions";
+  if (message.role === "assistant") {
+    const copy = button("Копировать ответ", "", async () => {
+      try {
+        await navigator.clipboard.writeText(message.content);
+        notice("Ответ скопирован.");
+      } catch {
+        notice("Не удалось скопировать ответ. Выдели и скопируй текст вручную.");
+      }
+    });
+    actions.append(copy);
+  } else if (message.role === "user") {
+    actions.append(button("В поле ввода", "", () => {
+      const input = $("prompt");
+      const text = message.content.replace(/\n\n\[Фото приложено\]$/, "");
+      const previous = input.value.trimEnd();
+      if (text && previous !== text) {
+        input.value = [previous, text].filter(Boolean).join("\n\n").slice(0, input.maxLength);
+      }
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    }));
+  }
+  return actions;
 }
 
 const drafts = new Map();
@@ -400,7 +429,7 @@ function rememberSelection() {
   try {
     localStorage.setItem("devchat-selection", JSON.stringify({ projectId, chatId, byProject: lastChats }));
   } catch {
-    // Selection still works when the browser blocks local storage.
+    console.warn("DevChat could not save the selected chat in browser storage.");
   }
 }
 
@@ -796,7 +825,7 @@ $("composer").addEventListener("submit", async (event) => {
         drawMessages(result.messages);
         if (result.messages.at(-1)?.content === text && result.messages.at(-1)?.role === "user") input.value = "";
       } catch {
-        // Keep the draft if the application cannot confirm the saved message.
+        console.warn("DevChat could not reload the chat after a send error. The draft was kept.");
       }
     }
     notice(error.message);
@@ -805,7 +834,7 @@ $("composer").addEventListener("submit", async (event) => {
       state = await api("state");
       drawSidebar();
     } catch {
-      // Preserve the visible conversation if a refresh fails.
+      console.warn("DevChat could not refresh project state after sending.");
     }
     busy = false;
     $("send").disabled = false;
@@ -824,7 +853,7 @@ async function start() {
   state = await api("state");
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem("devchat-selection") || "{}") || {}; }
-  catch { /* Start with the first project if browser storage is unavailable. */ }
+  catch { saved = {}; }
   if (saved.byProject && typeof saved.byProject === "object" && !Array.isArray(saved.byProject)) {
     lastChats = saved.byProject;
   }

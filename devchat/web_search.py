@@ -69,7 +69,7 @@ def result_url(href):
                 and not parsed.password and len(parsed.geturl()) <= 2048):
             return parsed.geturl()
     except ValueError:
-        pass
+        return None
     return None
 
 
@@ -239,27 +239,31 @@ def read_page(url):
         target = urllib.parse.urlunsplit(("", "", parsed.path or "/", parsed.query, ""))
         connection.request("GET", target, headers={"User-Agent": "DevChat/1.1", "Accept": "text/html,text/plain"})
         with connection.getresponse() as response:
-            content_type = response.headers.get_content_type()
-            if response.status != 200 or content_type not in {"text/html", "application/xhtml+xml", "text/plain"}:
-                return ""
-            deadline = time.monotonic() + 5
-            chunks = bytearray()
-            while len(chunks) < 384 * 1024 and time.monotonic() < deadline:
-                chunk = response.read1(min(16384, 384 * 1024 - len(chunks)))
-                if not chunk:
-                    break
-                chunks.extend(chunk)
-            contents = chunks.decode(response.headers.get_content_charset() or "utf-8", errors="replace")
-        if content_type == "text/plain":
-            return contents.strip()[:2600]
-        parser = PageText()
-        parser.feed(contents)
-        return parser.text()
+            return _read_page_response(response)
     except (OSError, ValueError, LookupError, http.client.HTTPException):
         return ""
     finally:
         if connection is not None:
             connection.close()
+
+
+def _read_page_response(response):
+    content_type = response.headers.get_content_type()
+    if response.status != 200 or content_type not in {"text/html", "application/xhtml+xml", "text/plain"}:
+        return ""
+    deadline = time.monotonic() + 5
+    chunks = bytearray()
+    while len(chunks) < 384 * 1024 and time.monotonic() < deadline:
+        chunk = response.read1(min(16384, 384 * 1024 - len(chunks)))
+        if not chunk:
+            break
+        chunks.extend(chunk)
+    contents = chunks.decode(response.headers.get_content_charset() or "utf-8", errors="replace")
+    if content_type == "text/plain":
+        return contents.strip()[:2600]
+    parser = PageText()
+    parser.feed(contents)
+    return parser.text()
 
 
 def read_sources(results, query):

@@ -69,45 +69,54 @@ def format_chat_markdown(title, messages):
     for index, message in enumerate(messages):
         if index > 0:
             lines.extend(["", "---"])
-        role = message.get("role")
-        if role == "user":
-            heading = "## Пользователь"
-            meta = ""
-        else:
-            heading = "## Ассистент"
-            mode_key = message.get("mode")
-            mode_label = MODES[mode_key][0] if mode_key in MODES else (mode_key or "")
-            meta_parts = [
-                part for part in (
-                    mode_label,
-                    message.get("model") or "",
-                    "Резерв" if message.get("fallback") else "",
-                ) if part
-            ]
-            meta = " · ".join(meta_parts)
-
-        lines.extend(["", heading])
-        if meta:
-            lines.append(f"_{meta}_")
-
-        body = str(message.get("content") or "").replace("\r\n", "\n").replace("\r", "\n").rstrip()
-        if body:
-            lines.extend(["", _close_unclosed_fence(body)])
-
-        valid_sources = []
-        for source in message.get("sources") or ():
-            if not isinstance(source, dict):
-                continue
-            url = safe_source_url(source.get("url"))
-            if not url:
-                continue
-            label = " ".join(str(source.get("title") or "").split()) or url
-            label = label.replace("[", "\\[").replace("]", "\\]")
-            valid_sources.append((label, url))
-
-        if valid_sources:
-            lines.extend(["", "### Источники веб-поиска", ""])
-            for num, (label, url) in enumerate(valid_sources, 1):
-                lines.append(f"{num}. [{label}]({url})")
-
+        lines.extend(_format_message(message))
     return "\n".join(lines) + "\n"
+
+
+def _format_message(message):
+    role = message.get("role")
+    heading = "## Пользователь" if role == "user" else "## Ассистент"
+    lines = ["", heading]
+    meta = _assistant_metadata(message) if role != "user" else ""
+    if meta:
+        lines.append(f"_{meta}_")
+
+    body = str(message.get("content") or "").replace("\r\n", "\n").replace("\r", "\n").rstrip()
+    if body:
+        lines.extend(["", _close_unclosed_fence(body)])
+    lines.extend(_format_sources(message.get("sources") or ()))
+    return lines
+
+
+def _assistant_metadata(message):
+    mode_key = message.get("mode")
+    mode_label = MODES[mode_key][0] if mode_key in MODES else (mode_key or "")
+    meta_parts = [
+        part for part in (
+            mode_label,
+            message.get("model") or "",
+            "Резерв" if message.get("fallback") else "",
+        ) if part
+    ]
+    meta = " · ".join(meta_parts)
+    return meta
+
+
+def _format_sources(sources):
+    lines = []
+    valid_sources = []
+    for source in sources:
+        if not isinstance(source, dict):
+            continue
+        url = safe_source_url(source.get("url"))
+        if not url:
+            continue
+        label = " ".join(str(source.get("title") or "").split()) or url
+        label = label.replace("[", "\\[").replace("]", "\\]")
+        valid_sources.append((label, url))
+
+    if valid_sources:
+        lines.extend(["", "### Источники веб-поиска", ""])
+        for num, (label, url) in enumerate(valid_sources, 1):
+            lines.append(f"{num}. [{label}]({url})")
+    return lines

@@ -32,48 +32,13 @@ function appendMarkdown(container, block) {
   for (let i = 0; i < lines.length;) {
     const line = lines[i];
     const header = tableCells(line);
-    if (line.includes("|") && separator.test(lines[i + 1] ?? "") &&
-        header.length === tableCells(lines[i + 1]).length) {
+    const next = lines[i + 1];
+    if (line.includes("|") && separator.test(next ?? "") && header.length === tableCells(next).length) {
       flush();
-      const wrapper = document.createElement("div");
-      wrapper.className = "table-scroll";
-      const table = document.createElement("table");
-      const heading = document.createElement("thead");
-      const body = document.createElement("tbody");
-      function addRow(group, cells, tag) {
-        const row = document.createElement("tr");
-        for (let column = 0; column < header.length; column++) {
-          const cell = document.createElement(tag);
-          if (tag === "th") cell.scope = "col";
-          appendInline(cell, cells[column] ?? "");
-          row.append(cell);
-        }
-        group.append(row);
-      }
-      addRow(heading, header, "th");
-      i += 2;
-      while (/^\s*\|/.test(lines[i] ?? "")) {
-        const cells = tableCells(lines[i]);
-        if (cells.length !== header.length) break;
-        addRow(body, cells, "td");
-        i++;
-      }
-      table.append(heading, body);
-      wrapper.append(table);
-      container.append(wrapper);
+      i = appendMarkdownTable(container, lines, i, header);
     } else if (listItem.test(line)) {
       flush();
-      const ordered = Boolean(line.match(listItem)[1]);
-      const list = document.createElement(ordered ? "ol" : "ul");
-      if (ordered) list.start = Number(line.match(listItem)[1]);
-      let item;
-      while ((item = (lines[i] ?? "").match(listItem)) && Boolean(item[1]) === ordered) {
-        const entry = document.createElement("li");
-        appendInline(entry, item[2]);
-        list.append(entry);
-        i++;
-      }
-      container.append(list);
+      i = appendMarkdownList(container, lines, i, listItem);
     } else {
       if (line.trim()) paragraph.push(line);
       else flush();
@@ -81,6 +46,52 @@ function appendMarkdown(container, block) {
     }
   }
   flush();
+}
+
+function appendMarkdownTable(container, lines, i, header) {
+  const wrapper = document.createElement("div");
+  wrapper.className = "table-scroll";
+  const table = document.createElement("table");
+  const heading = document.createElement("thead");
+  const body = document.createElement("tbody");
+  function addRow(group, cells, tag) {
+    const row = document.createElement("tr");
+    for (let column = 0; column < header.length; column++) {
+      const cell = document.createElement(tag);
+      if (tag === "th") cell.scope = "col";
+      appendInline(cell, cells[column] ?? "");
+      row.append(cell);
+    }
+    group.append(row);
+  }
+  addRow(heading, header, "th");
+  i += 2;
+  while (/^\s*\|/.test(lines[i] ?? "")) {
+    const cells = tableCells(lines[i]);
+    if (cells.length !== header.length) break;
+    addRow(body, cells, "td");
+    i++;
+  }
+  table.append(heading, body);
+  wrapper.append(table);
+  container.append(wrapper);
+  return i;
+}
+
+function appendMarkdownList(container, lines, i, listItem) {
+  const line = lines[i];
+  const ordered = Boolean(line.match(listItem)[1]);
+  const list = document.createElement(ordered ? "ol" : "ul");
+  if (ordered) list.start = Number(line.match(listItem)[1]);
+  let item;
+  while ((item = (lines[i] ?? "").match(listItem)) && Boolean(item[1]) === ordered) {
+    const entry = document.createElement("li");
+    appendInline(entry, item[2]);
+    list.append(entry);
+    i++;
+  }
+  container.append(list);
+  return i;
 }
 
 export function appendText(container, content, markdown) {
