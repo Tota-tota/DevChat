@@ -5,16 +5,18 @@ from .models import MODES
 
 
 _WINDOWS_FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
-_WINDOWS_RESERVED = re.compile(r"^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$", re.I)
+_WINDOWS_RESERVED = re.compile(r"(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³])", re.I)
 _FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})(.*)$")
 
 
 def safe_export_filename(title):
     cleaned = _WINDOWS_FORBIDDEN.sub(" ", str(title or ""))
     cleaned = " ".join(cleaned.split()).strip(". ")
-    if not cleaned or _WINDOWS_RESERVED.fullmatch(cleaned):
+    cleaned = cleaned[:80].rstrip(". ")
+    device_name = cleaned.split(".", 1)[0].rstrip(" ")
+    if not cleaned or _WINDOWS_RESERVED.fullmatch(device_name):
         return "devchat-chat.md"
-    return cleaned[:80].rstrip(". ") + ".md"
+    return cleaned + ".md"
 
 
 def safe_source_url(raw_url):

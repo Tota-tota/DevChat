@@ -578,16 +578,15 @@ $(id).addEventListener("change", async event => {
 });
 }
 
-function safeFilename(title) {
-  const cleaned = (title || "Чат")
-    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/^[.\s]+|[.\s]+$/g, "");
-  if (!cleaned || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(cleaned)) {
+function exportFilename(response) {
+  const disposition = response.headers.get("Content-Disposition") || "";
+  const encodedName = disposition.match(/(?:^|;\s*)filename\*=UTF-8''([^;]+)/i)?.[1];
+  if (!encodedName) return "devchat-chat.md";
+  try {
+    return decodeURIComponent(encodedName);
+  } catch {
     return "devchat-chat.md";
   }
-  return cleaned.slice(0, 80).replace(/[.\s]+$/, "") + ".md";
 }
 
 $("export-chat").addEventListener("click", async () => {
@@ -597,7 +596,6 @@ $("export-chat").addEventListener("click", async () => {
     return;
   }
   const targetChat = chatId;
-  const chat = state.chats.find((item) => item.id === targetChat);
   $("export-chat").disabled = true;
   try {
     const response = await fetch("/api/chats/" + targetChat + "/export");
@@ -609,7 +607,7 @@ $("export-chat").addEventListener("click", async () => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = safeFilename(chat?.title);
+    link.download = exportFilename(response);
     document.body.append(link);
     link.click();
     link.remove();

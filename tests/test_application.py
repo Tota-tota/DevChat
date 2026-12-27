@@ -639,7 +639,9 @@ class AppTests(unittest.TestCase):
         self.assertIn("```python\nprint('hi')\n```", md)
         self.assertIn("## Пользователь\n\nСледующий вопрос", md)
         self.assertEqual(safe_export_filename('Кириллица: тест? / 1*2'), "Кириллица тест 1 2.md")
-        self.assertEqual(safe_export_filename("CON"), "devchat-chat.md")
+        for title in ("CON", "CON.txt", "LPT1.log", "AUX .заметка", "COM¹.note", "CONOUT$.txt"):
+            with self.subTest(title=title):
+                self.assertEqual(safe_export_filename(title), "devchat-chat.md")
 
     def test_export_endpoint_returns_utf8_markdown_and_respects_lan_auth(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -673,6 +675,13 @@ class AppTests(unittest.TestCase):
                     self.assertIn("# Привет из кириллицы", text)
                     self.assertIn("## Пользователь", text)
                     self.assertIn("## Ассистент", text)
+
+                    with app.db() as db:
+                        db.execute("UPDATE chats SET title = ? WHERE id = ?", ("CON.txt", chat))
+                    status, headers, body = get(f"/api/chats/{chat}/export", auth)
+                    self.assertEqual(status, 200)
+                    self.assertIn("filename*=UTF-8''devchat-chat.md", headers["Content-Disposition"])
+                    self.assertTrue(body.decode("utf-8").startswith("# CON.txt\n"))
                 finally:
                     server.shutdown()
                     worker.join()
