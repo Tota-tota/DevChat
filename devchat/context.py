@@ -17,13 +17,7 @@ def json_size(value):
 def prepare_history(rows, keys, share_memory, budget):
     """Return permitted recent messages and excerpts within the request budget."""
     budget = min(budget, HISTORY_BYTES)
-    allowed = [
-        row for row in rows
-        if row["model"] != "Демо"
-        and (share_memory or not row["used_memory"])
-        and not SENSITIVE.search(row["content"])
-        and not contains_api_key(row["content"], keys)
-    ]
+    allowed = _shareable_history(rows, keys, share_memory)
     recent = []
     older = []
     for row in reversed(allowed):
@@ -40,6 +34,16 @@ def prepare_history(rows, keys, share_memory, budget):
     if excerpts:
         result.insert(0, excerpts)
     return [message for message, _ in result], any(used for _, used in result)
+
+
+def _shareable_history(rows, keys, share_memory):
+    return [
+        row for row in rows
+        if row["model"] != "Демо"
+        and (share_memory or not row["used_memory"])
+        and not SENSITIVE.search(row["content"])
+        and not contains_api_key(row["content"], keys)
+    ]
 
 
 def earlier_excerpts(rows, budget):

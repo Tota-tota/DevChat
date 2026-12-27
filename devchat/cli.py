@@ -38,6 +38,6 @@ def main():
         try:
             server.serve_forever()
         except KeyboardInterrupt:
-            pass
+            return
         finally:
             stop.set()

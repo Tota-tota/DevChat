@@ -104,11 +104,7 @@ class App:
 
     def change_memory(self, db, project, action, note=None, note_id=None):
         if action in {"add", "edit"}:
-            if not isinstance(note, str) or not 1 <= len(note.strip()) <= 400:
-                raise ChatError("Заметка должна содержать от 1 до 400 символов.")
-            note = note.strip()
-            if SENSITIVE.search(note) or contains_api_key(note, self.keys):
-                raise ChatError("В заметке найден контакт или секрет. Удали его перед сохранением.")
+            note = self._validated_memory_note(note)
         if action == "add":
             count = db.execute("SELECT COUNT(*) FROM project_memory WHERE project_id = ?", (project,)).fetchone()[0]
             if count >= 12:
@@ -128,6 +124,14 @@ class App:
         if not changed:
             raise ChatError("В этом проекте нет такой заметки.")
         return note_id
+
+    def _validated_memory_note(self, note):
+        if not isinstance(note, str) or not 1 <= len(note.strip()) <= 400:
+            raise ChatError("Заметка должна содержать от 1 до 400 символов.")
+        note = note.strip()
+        if SENSITIVE.search(note) or contains_api_key(note, self.keys):
+            raise ChatError("В заметке найден контакт или секрет. Удали его перед сохранением.")
+        return note
 
     def memory_command(self, chat, command, argument):
         argument = (argument or "").strip()

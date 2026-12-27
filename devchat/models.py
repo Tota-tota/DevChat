@@ -48,9 +48,7 @@ def choose_mode(text, previous, requested):
         return "csharp"
     if re.search(r"\b(?:python\d*|питон\w*|пайтон\w*|django|pandas|traceback)\b|\bdef\s+\w+\s*\(", text):
         return "python"
-    if previous in MODES and len(text) < 160 and re.match(
-        r"а\s|почему\b|как именно\b|продолж|покажи пример|объясни\s+(?:это|ещ[её])\b", text
-    ):
+    if _is_follow_up(text, previous):
         return previous
     if re.search(r"объясни|простыми словами|что такое|как работает|\bexplain\b", text):
         return "explain"
@@ -59,3 +57,9 @@ def choose_mode(text, previous, requested):
     if len(text) < 90 or re.search(r"перевед|перевод|сократи|посчитай|translate|rename", text):
         return "daily"
     return "smart"
+
+
+def _is_follow_up(text, previous):
+    return previous in MODES and len(text) < 160 and re.match(
+        r"а\s|почему\b|как именно\b|продолж|покажи пример|объясни\s+(?:это|ещ[её])\b", text
+    )
