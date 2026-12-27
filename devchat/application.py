@@ -40,7 +40,10 @@ class App:
             openrouter_model = self.openrouter_model
         with self.db() as db:
             projects = [dict(row) for row in db.execute("SELECT * FROM projects ORDER BY id")]
-            chats = [dict(row) for row in db.execute("SELECT * FROM chats ORDER BY id DESC")]
+            chats = [dict(row) for row in db.execute("""
+                SELECT c.*, (SELECT MAX(m.id) FROM messages m WHERE m.chat_id = c.id) AS last_message_id
+                FROM chats c ORDER BY c.id DESC
+            """)]
             count = db.execute(
                 "SELECT requests FROM gemini_usage_by_model WHERE pacific_day = ? AND model = ?", (day, gemini_model),
             ).fetchone()

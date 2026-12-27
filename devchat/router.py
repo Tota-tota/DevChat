@@ -116,12 +116,12 @@ class Router:
                 errors.append((route, UpstreamError(429)))
                 continue
             try:
+                if online_check is not None and not online_check():
+                    raise ChatError("Настройки онлайн-ответов изменились. Проверь разрешения и повтори запрос.")
                 if (route == gemini and on_gemini_attempt is not None
                         and on_gemini_attempt(gemini_model) is False):
                     continue
                 timeout = min(remaining, 12 if fast else 25)
-                if complex_code and online_check is not None and not online_check():
-                    raise ChatError("Онлайн-ответы в проекте выключены. Запрос остановлен.")
                 if self.send is None:
                     answer = complete(route, keys[route[0]], messages, timeout, self.record_limits)
                 else:

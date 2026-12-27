@@ -39,6 +39,8 @@ def dispatch_post(app, path, data):
             else:
                 app.openrouter_model = model
         return app.state()
+    if match := re.fullmatch(r"/api/projects/(\d+)/delete", path):
+        return delete_project(app, int(match[1]))
     if match := re.fullmatch(r"/api/chats/(\d+)/delete", path):
         chat = int(match[1])
         with app.lock, app.db() as db:
@@ -83,7 +85,12 @@ def dispatch_post(app, path, data):
             if contains_api_key(title, app.keys):
                 raise ChatError("Удали возможный API-ключ из названия проекта.")
             with app.db() as db:
-                return {"id": db.execute("INSERT INTO projects (title) VALUES (?)", (title,)).lastrowid}
+                db.execute("BEGIN IMMEDIATE")
+                project = db.execute(
+                    "UPDATE project_sequence SET last_id = last_id + 1 WHERE singleton = 1 RETURNING last_id"
+                ).fetchone()[0]
+                db.execute("INSERT INTO projects (id, title) VALUES (?, ?)", (project, title))
+                return {"id": project}
     with app.db() as db:
         if match := re.fullmatch(r"/api/projects/(\d+)/(gemini-reserve|share-history|auto-search|share-memory)", path):
             enabled = data["enabled"]
@@ -118,8 +125,22 @@ def dispatch_post(app, path, data):
                 SELECT 1 FROM messages m JOIN chats c ON c.id = m.chat_id
                 WHERE c.project_id = ? LIMIT 1
             """, (project,)).fetchone():
-                raise ChatError("Создай новый проект для онлайн-ответов. "
-                                "История этого проекта останется на компьютере.")
+                db.execute("UPDATE projects SET share_history = 0, share_memory = 0 WHERE id = ?", (project,))
             db.execute("UPDATE projects SET cloud = ? WHERE id = ?", (int(data["cloud"]), project))
             return {"ok": True}
     return None
+
+
+def delete_project(app, project):
+    with app.lock, app.db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if not db.execute("SELECT 1 FROM projects WHERE id = ?", (project,)).fetchone():
+            raise ChatError("Проект уже удалён.")
+        chats = {row[0] for row in db.execute("SELECT id FROM chats WHERE project_id = ?", (project,))}
+        if not chats.isdisjoint(app.active):
+            raise ChatError("Дождись ответа перед удалением проекта.")
+        db.execute("DELETE FROM messages WHERE chat_id IN (SELECT id FROM chats WHERE project_id = ?)", (project,))
+        db.execute("DELETE FROM chats WHERE project_id = ?", (project,))
+        db.execute("DELETE FROM project_memory WHERE project_id = ?", (project,))
+        db.execute("DELETE FROM projects WHERE id = ?", (project,))
+    return {"ok": True}

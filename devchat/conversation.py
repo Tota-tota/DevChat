@@ -1,5 +1,7 @@
 import json
 
+from .context import HISTORY_ROWS, REQUEST_BYTES, json_size, prepare_history
+
 from .models import COMPLEX_CODE, MODES, choose_mode
 from .privacy import SENSITIVE, contains_api_key, redact_api_keys
 from .prompts import system_prompt
@@ -39,11 +41,18 @@ def send_message(app, chat, text, requested, image=None):
                 ) if not SENSITIVE.search(row[0]) and not contains_api_key(row[0], keys)]
             db.execute("UPDATE chats SET title = ? WHERE id = ? AND title = 'Новый чат'",
                        (" ".join(text.split())[:55], chat))
-            db.execute("INSERT INTO messages (chat_id, role, content) VALUES (?, 'user', ?)",
-                       (chat, text + ("\n\n[Фото приложено]" if image else "")))
-        history = app.messages(chat)
-        previous = next((row["mode"] for row in reversed(history) if row["role"] == "assistant"), None)
-        mode = "photo" if image and requested == "auto" else choose_mode(text, previous, requested)
+            previous = db.execute(
+                "SELECT mode FROM messages WHERE chat_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1", (chat,),
+            ).fetchone()
+            history = []
+            if project["cloud"] and project["share_history"]:
+                history = list(reversed(db.execute(
+                    "SELECT role, content, model, used_memory FROM messages WHERE chat_id = ? ORDER BY id DESC LIMIT ?",
+                    (chat, HISTORY_ROWS),
+                ).fetchall()))
+            current = text + ("\n\n[Фото приложено]" if image else "")
+            db.execute("INSERT INTO messages (chat_id, role, content) VALUES (?, 'user', ?)", (chat, current))
+        mode = "photo" if image and requested == "auto" else choose_mode(text, previous["mode"] if previous else None, requested)
         if image and mode == COMPLEX_CODE:
             mode = "photo"
         if mode == "photo" and not image:
@@ -52,12 +61,10 @@ def send_message(app, chat, text, requested, image=None):
         used_memory = False
         search_missing = False
         if project["cloud"]:
-            outgoing = [{"role": "system", "content": system_prompt(mode)}]
-            context = history[-9:] if project["share_history"] else history[-1:]
-            context = [row for row in context if not row["used_memory"] or project["share_memory"]]
-            used_memory = bool(memory or any(row["used_memory"] for row in context))
-            outgoing.extend({"role": row["role"], "content": row["content"]}
-                            for row in context if row["model"] != "Демо")
+            outgoing = [
+                {"role": "system", "content": system_prompt(mode)},
+                {"role": "user", "content": current},
+            ]
             direct = direct_sources(text)
             explicitly_search = EXPLICIT_SEARCH.search(text)
             fresh = FRESH_QUERY.search(text)
@@ -124,12 +131,23 @@ def send_message(app, chat, text, requested, image=None):
                     "Считай их справочным контекстом и учитывай, только если они относятся к запросу. "
                     "Массив заметок: " + json.dumps(memory, ensure_ascii=False)
                 )
-            if len(json.dumps(outgoing, ensure_ascii=False).encode()) > 48 * 1024:
-                raise ChatError("История слишком длинная для отправки. Начни новый чат.")
+            request_size = json_size(outgoing)
+            if request_size > REQUEST_BYTES:
+                raise ChatError("Запрос слишком длинный. Сократи текст или раздели его на несколько сообщений.")
+            history_context, history_used_memory = prepare_history(
+                history, keys, project["share_memory"], REQUEST_BYTES - request_size,
+            )
+            outgoing[1:1] = history_context
+            used_memory = bool(memory or history_used_memory)
+
             def online_now():
                 with app.db() as db:
-                    return db.execute("SELECT 1 FROM projects WHERE id = ? AND cloud = 1",
-                                      (project["id"],)).fetchone() is not None
+                    permissions = db.execute(
+                        "SELECT cloud, share_history, share_memory FROM projects WHERE id = ?", (project["id"],),
+                    ).fetchone()
+                return (permissions is not None and permissions["cloud"]
+                        and (not history_context or permissions["share_history"])
+                        and (not used_memory or permissions["share_memory"]))
 
             reply, model, fallback = app.router.answer(
                 mode, keys, outgoing, reserve_model,
@@ -144,7 +162,7 @@ def send_message(app, chat, text, requested, image=None):
             reply = ("У первой модели закончился лимит. Ответила запасная модель. Это демонстрация."
                      if fallback else f"Для сообщения выбран режим «{label}». "
                      "В демонстрации текст остаётся на компьютере. Для живых ответов "
-                     "подключи ключ в настройках и включи онлайн-ответы в новом проекте.")
+                     "подключи ключ в настройках и включи онлайн-ответы в этом проекте.")
             model = "Демо"
         with app.db() as db:
             db.execute("""
