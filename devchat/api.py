@@ -13,6 +13,8 @@ MEMORY_COMMAND = re.compile(r"^/(запомни|память|забудь)(?:\s+
 def dispatch_post(app, path, data):
     if path == "/api/keys":
         return app.update_keys(data)
+    if match := re.fullmatch(r"/api/projects/(\d+)/search", path):
+        return app.search_project(int(match[1]), data.get("query"))
     if path == "/api/projects":
         return create_project(app, data)
     if path in {"/api/gemini/model", "/api/openrouter/model"}:

@@ -18,6 +18,22 @@ from devchat.upstream import ChatError, UpstreamError
 
 
 class AppTests(unittest.TestCase):
+    def test_project_search_matches_cyrillic_and_excludes_other_projects(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = App(Path(folder) / "history.sqlite3")
+            other = app.post("/api/projects", {"title": "Другой"})["id"]
+            chats = []
+            for project in (1, 1, other):
+                chat = app.post("/api/chats", {"project": project})["id"]
+                app.post(f"/api/chats/{chat}/messages", {"mode": "auto", "text": "Тестовая БЕРЁЗА"})
+                chats.append(chat)
+            matches = app.post("/api/projects/1/search", {"query": "берёза"})["results"]
+            self.assertEqual([match["chat_id"] for match in matches], chats[:2][::-1])
+            self.assertEqual(matches[0]["id"], app.messages(chats[1])[0]["id"])
+            self.assertIn("БЕРЁЗА", matches[0]["snippet"])
+            with self.assertRaises(ChatError):
+                app.post("/api/projects/1/search", {"query": " "})
+
     def test_complex_code_message_endpoint_respects_online_setting(self):
         upstream = Mock(side_effect=[UpstreamError(429), "Готово"])
         with tempfile.TemporaryDirectory() as folder:

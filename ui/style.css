@@ -308,3 +308,11 @@ main > footer { grid-row: 4; }
   .header-actions { max-width: 100%; }
   #find-chat { font-size: 12px; padding: 6px 10px; }
 }
+
+#project-search-results { list-style: none; margin: 0; padding: 0; }
+#project-search-results button {
+  width: 100%; text-align: start; white-space: normal;
+  overflow-wrap: anywhere; min-height: 44px; margin-top: .45rem;
+}
+#project-search-results span { display: block; color: var(--muted); margin-top: .25rem; }
+#project-search-status { color: var(--muted); }
