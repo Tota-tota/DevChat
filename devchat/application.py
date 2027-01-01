@@ -73,10 +73,33 @@ class App:
     def messages(self, chat):
         with self.db() as db:
             rows = db.execute(
-                "SELECT role, content, mode, model, fallback, sources, used_memory FROM messages WHERE chat_id = ? ORDER BY id",
+                "SELECT id, role, content, mode, model, fallback, sources, used_memory FROM messages WHERE chat_id = ? ORDER BY id",
                 (chat,),
             )
             return [dict(row, sources=json.loads(row["sources"])) for row in rows]
+
+    def search_project(self, project, query):
+        if not isinstance(query, str) or not 1 <= len(query.strip()) <= 120:
+            raise ChatError("Введи от 1 до 120 символов для поиска.")
+        term = query.strip().casefold()
+        with self.db() as db:
+            db.create_function("casefold", 1, str.casefold, deterministic=True)
+            rows = db.execute("""
+                SELECT m.id, m.chat_id, m.role, c.title, m.content
+                FROM chats c JOIN messages m ON m.chat_id = c.id
+                WHERE c.project_id = ? AND instr(casefold(m.content), ?) > 0
+                ORDER BY m.id DESC LIMIT 51
+            """, (project, term)).fetchall()
+        results = []
+        for row in rows[:50]:
+            result = dict(row)
+            content = result.pop("content")
+            offset = content.casefold().index(term)
+            start = max(0, offset - 55)
+            end = start + 210
+            result["snippet"] = ("…" if start else "") + content[start:end] + ("…" if end < len(content) else "")
+            results.append(result)
+        return {"results": results, "truncated": len(rows) > 50}
 
     def export_chat(self, chat):
         with self.db() as db:

@@ -125,6 +125,7 @@ function drawSidebar() {
     if (project.id === projectId) navigation.append(chatNavigationList(project.id));
   }
   const project = state.projects.find((item) => item.id === projectId);
+  $("project-search").disabled = !project;
   drawProjectActions(project);
   drawProjectPermissions(project);
 }
@@ -406,6 +407,7 @@ function welcomeMessage() {
 function messageArticle(message) {
   const article = document.createElement("article");
   article.className = "message " + message.role;
+  if (message.id != null) article.id = `message-${message.id}`;
   const meta = document.createElement("div");
   meta.className = "meta";
   meta.textContent = message.role === "user" ? "Ты" : [
@@ -473,6 +475,63 @@ function messageActions(message) {
   }
   return actions;
 }
+
+let projectSearchVersion = 0;
+$("project-search").addEventListener("click", () => {
+  if (!projectId || busy) return;
+  projectSearchVersion++;
+  $("project-search-form").reset();
+  $("project-search-results").replaceChildren();
+  $("project-search-status").textContent = "";
+  $("project-search-dialog").showModal();
+});
+
+$("project-search-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const project = projectId;
+  const version = ++projectSearchVersion;
+  const query = $("project-query").value.trim();
+  if (!query) return;
+  const list = $("project-search-results");
+  const status = $("project-search-status");
+  list.replaceChildren();
+  status.textContent = "Ищу…";
+  try {
+    const { results, truncated } = await api(`projects/${project}/search`, { query });
+    if (version !== projectSearchVersion || project !== projectId || !$("project-search-dialog").open) return;
+    for (const result of results) {
+      const item = document.createElement("li");
+      const open = button("", "", async () => {
+        $("project-search-dialog").close();
+        showProjects(false);
+        toggleSearch(false);
+        chatId = result.chat_id;
+        await select();
+        if (projectId !== project || chatId !== result.chat_id) return;
+        const message = $(`message-${result.id}`);
+        if (!message) {
+          notice("Сообщение больше недоступно.");
+          return;
+        }
+        message.classList.add("search-current");
+        message.tabIndex = -1;
+        message.focus({ preventScroll: true });
+        message.scrollIntoView({ block: "center" });
+      });
+      const title = document.createElement("strong");
+      title.textContent = result.title + (result.role === "user" ? " · Ты" : " · DevChat");
+      const snippet = document.createElement("span");
+      snippet.textContent = result.snippet;
+      open.append(title, snippet);
+      item.append(open);
+      list.append(item);
+    }
+    status.textContent = truncated ? "Показано 50 последних совпадений. Уточни запрос."
+      : results.length ? `Совпадений: ${results.length}` : "Нет совпадений";
+  } catch (error) {
+    if (version === projectSearchVersion && $("project-search-dialog").open) status.textContent = error.message;
+  }
+});
 
 const drafts = new Map();
 let draftId;
