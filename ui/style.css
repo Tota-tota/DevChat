@@ -286,3 +286,25 @@ dialog input, dialog select, dialog form { min-width: 0; width: 100%; }
 @media (max-width: 650px) {
   .message-actions button { min-height: 44px; }
 }
+
+main { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+main > header { grid-row: 1; }
+#chat-search { grid-row: 2; }
+main > .conversation { grid-row: 3; }
+main > footer { grid-row: 4; }
+#chat-search:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem;
+  padding: .55rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+#chat-query { flex: 1 1 9rem; min-width: 0; font-size: 16px; }
+#chat-search-status { color: var(--muted); font-size: .8rem; }
+#find-chat, #chat-search button { min-height: 44px; }
+.message.search-current { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 8px; }
+@media (max-width: 650px) {
+  .header-actions { max-width: 100%; }
+  #find-chat { font-size: 12px; padding: 6px 10px; }
+}

@@ -306,6 +306,55 @@ $("gemini-limits").closest("details").addEventListener("toggle", async event => 
   }
 });
 
+let searchMatches = [];
+let searchIndex = 0;
+
+function showMatch(index) {
+  searchMatches[searchIndex]?.classList.remove("search-current");
+  searchIndex = index;
+  const match = searchMatches[index];
+  match?.classList.add("search-current");
+  match?.scrollIntoView({ block: "nearest" });
+  $("chat-search-status").textContent = match ? `${index + 1} / ${searchMatches.length}`
+    : $("chat-query").value.trim() ? "Нет совпадений" : "";
+  $("chat-prev").disabled = $("chat-next").disabled = searchMatches.length < 2;
+}
+
+function findMessages() {
+  searchMatches[searchIndex]?.classList.remove("search-current");
+  const term = $("chat-query").value.trim().toLowerCase();
+  searchMatches = term ? [...$("thread").querySelectorAll(".message")].filter(
+    article => article.querySelector(".message-body").textContent.toLowerCase().includes(term)
+  ) : [];
+  showMatch(0);
+}
+
+function toggleSearch(open) {
+  $("chat-search").hidden = !open;
+  $("find-chat").setAttribute("aria-expanded", String(open));
+  if (!open) $("chat-query").value = "";
+  findMessages();
+  if (open) $("chat-query").focus();
+}
+
+$("find-chat").addEventListener("click", () => toggleSearch($("chat-search").hidden));
+$("chat-query").addEventListener("input", findMessages);
+$("chat-search-close").addEventListener("click", () => {
+  toggleSearch(false);
+  $("find-chat").focus();
+});
+$("chat-next").addEventListener("click", () => showMatch((searchIndex + 1) % searchMatches.length));
+$("chat-prev").addEventListener("click", () => showMatch((searchIndex + searchMatches.length - 1) % searchMatches.length));
+$("chat-search").addEventListener("keydown", event => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    $("chat-search-close").click();
+  } else if (event.key === "Enter" && event.target === $("chat-query")) {
+    event.preventDefault();
+    $(event.shiftKey ? "chat-prev" : "chat-next").click();
+  }
+});
+
 function drawMessages(messages) {
   const thread = $("thread");
   thread.replaceChildren();
@@ -316,6 +365,7 @@ function drawMessages(messages) {
     if (!projectId) return;
   }
   $("conversation").scrollTop = messages.length ? $("conversation").scrollHeight : 0;
+  if (!$("chat-search").hidden) findMessages();
 }
 
 function welcomeMessage() {
@@ -362,7 +412,10 @@ function messageArticle(message) {
     labels[message.mode], message.model, message.fallback ? "Резерв" : "",
   ].filter(Boolean).join(" · ");
   article.append(meta);
-  appendText(article, message.content, message.role === "assistant");
+  const body = document.createElement("div");
+  body.className = "message-body";
+  appendText(body, message.content, message.role === "assistant");
+  article.append(body);
   if (message.sources?.length) article.append(messageSources(message.sources));
   const actions = messageActions(message);
   if (actions.childElementCount) article.append(actions);
@@ -436,6 +489,7 @@ function rememberSelection() {
 async function select(keepDraft = false) {
   const nextId = projectId + "/" + (chatId ?? "new");
   if (draftId !== nextId) {
+    toggleSearch(false);
     if (keepDraft) {
       drafts.delete(draftId);
     } else {
