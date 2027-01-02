@@ -5,7 +5,7 @@ import threading
 import unittest
 from datetime import date, datetime, timezone
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 
 from devchat.application import App
 from devchat.context import REQUEST_BYTES, json_size
@@ -18,6 +18,81 @@ from devchat.upstream import ChatError, UpstreamError
 
 
 class AppTests(unittest.TestCase):
+    def test_disabled_auto_search_does_not_open_official_catalog(self):
+        with tempfile.TemporaryDirectory() as folder:
+            upstream = Mock(return_value="Версия не проверена.")
+            app = App(Path(folder) / "test.sqlite3", Router(upstream))
+            app.update_keys({"groq": "fake"})
+            app.post("/api/projects/1/cloud", {"cloud": True})
+            chat = app.post("/api/chats", {"project": 1})["id"]
+            with (patch("devchat.conversation.search") as search,
+                  patch("devchat.web_search.read_page") as read):
+                app.post_message(chat, "Какая последняя стабильная версия Python?", "auto")
+            search.assert_not_called()
+            read.assert_not_called()
+            self.assertIn("Веб-поиск для этого вопроса не выполнялся", upstream.call_args.args[2][0]["content"])
+
+    def test_permission_revoked_before_photo_search_sends_nothing(self):
+        from devchat.conversation import _photo_search_query
+        with tempfile.TemporaryDirectory() as folder:
+            upstream = Mock()
+            app = App(Path(folder) / "test.sqlite3", Router(upstream))
+            app.update_keys({"groq": "fake"})
+            app.post("/api/projects/1/cloud", {"cloud": True})
+            chat = app.post("/api/chats", {"project": 1})["id"]
+
+            def revoke_then_generate(*args):
+                app.post("/api/projects/1/cloud", {"cloud": False})
+                return _photo_search_query(*args)
+
+            with (patch("devchat.conversation._photo_search_query", side_effect=revoke_then_generate),
+                  patch("devchat.web_search.duckduckgo_results") as search):
+                with self.assertRaises(ChatError):
+                    app.post_message(chat, "/поиск Что на фото?", "auto", "photo-test")
+            upstream.assert_not_called()
+            search.assert_not_called()
+
+    def test_disabling_auto_search_during_photo_request_stops_search(self):
+        with tempfile.TemporaryDirectory() as folder:
+            def generate_query(*args):
+                app.post("/api/projects/1/auto-search", {"enabled": False})
+                return "Current weather"
+
+            upstream = Mock(side_effect=generate_query)
+            app = App(Path(folder) / "test.sqlite3", Router(upstream))
+            app.update_keys({"groq": "fake"})
+            app.post("/api/projects/1/cloud", {"cloud": True})
+            app.post("/api/projects/1/auto-search", {"enabled": True})
+            chat = app.post("/api/chats", {"project": 1})["id"]
+            with patch("devchat.web_search.duckduckgo_results") as search:
+                with self.assertRaisesRegex(ChatError, "Веб-поиск остановлен"):
+                    app.post_message(chat, "Какая погода сегодня на фото?", "auto", "photo-test")
+            upstream.assert_called_once()
+            search.assert_not_called()
+
+    def test_revocation_after_search_blocks_next_provider_and_page_fetch(self):
+        for found in ([], [{"url": "https://example.org", "title": "Test", "snippet": "Test"}]):
+            with self.subTest(found=bool(found)), tempfile.TemporaryDirectory() as folder:
+                upstream = Mock()
+                app = App(Path(folder) / "test.sqlite3", Router(upstream))
+                app.update_keys({"groq": "fake"})
+                app.post("/api/projects/1/cloud", {"cloud": True})
+                app.post("/api/projects/1/auto-search", {"enabled": True})
+                chat = app.post("/api/chats", {"project": 1})["id"]
+
+                def revoke(*args):
+                    app.post("/api/projects/1/auto-search", {"enabled": False})
+                    return found
+
+                with (patch("devchat.web_search.duckduckgo_results", side_effect=revoke),
+                      patch("devchat.web_search.rss_results") as fallback,
+                      patch("devchat.web_search.read_page") as read):
+                    with self.assertRaisesRegex(ChatError, "Веб-поиск остановлен"):
+                        app.post_message(chat, "Какая погода сегодня?", "auto")
+                fallback.assert_not_called()
+                read.assert_not_called()
+                upstream.assert_not_called()
+
     def test_project_search_matches_cyrillic_and_excludes_other_projects(self):
         with tempfile.TemporaryDirectory() as folder:
             app = App(Path(folder) / "history.sqlite3")
@@ -77,7 +152,7 @@ class AppTests(unittest.TestCase):
             query = "/поиск посоветуй аниме на сегодня"
             with patch("devchat.conversation.search", return_value=[]) as search:
                 answer = app.post_message(chat, query, "auto")[-1]
-            search.assert_called_once_with(query)
+            search.assert_called_once_with(query, before_request=ANY)
             self.assertIn("без проверки в интернете", answer["content"])
             self.assertIn("Мой сосед Тоторо", answer["content"])
             self.assertEqual(answer["sources"], [])
@@ -252,7 +327,7 @@ class AppTests(unittest.TestCase):
             with (patch("devchat.conversation.search", return_value=[source]) as search,
                   patch("devchat.web_search.read_page", return_value="Latest stable release")):
                 answer = app.post_message(chat, "Найди в интернете информацию об этом фото", "auto", "photo-test")[-1]
-            search.assert_called_once_with("Python official release")
+            search.assert_called_once_with("Python official release", before_request=ANY)
             self.assertEqual([call.args[0] for call in upstream.call_args_list], [CODE, CODE])
             self.assertIn("Latest stable release", upstream.call_args.args[2][-1]["content"][0]["text"])
             self.assertEqual(answer["sources"][0]["url"], source["url"])
@@ -414,6 +489,7 @@ class AppTests(unittest.TestCase):
                 ("Прочитай https://example.org/release и объясни.", "https://example.org/release"),
             ):
                 with self.subTest(query=query):
+                    app.post(f"/api/projects/{project}/auto-search", {"enabled": not query.startswith("Прочитай")})
                     chat = app.post("/api/chats", {"project": project})["id"]
                     with (patch("devchat.conversation.search") as search,
                           patch("devchat.prompts.date") as clock,
@@ -443,7 +519,7 @@ class AppTests(unittest.TestCase):
                 app.post_message(chat, "Что такое функция?", "auto")
                 search.assert_not_called()
                 app.post_message(chat, query, "auto")
-                search.assert_called_once_with(query)
+                search.assert_called_once_with(query, before_request=ANY)
                 read.assert_called_once_with(sources[0]["url"])
             self.assertIn("[1] Rust", upstream.call_args.args[2][-1]["content"])
             self.assertIn("Latest Rust release: Rust 1.99.1", upstream.call_args.args[2][-1]["content"])
