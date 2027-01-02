@@ -35,9 +35,9 @@ EXPLICIT_SEARCH = re.compile(
 )
 
 
-def direct_sources(query):
+def direct_sources(query, *, automatic=True):
     matches = HTTPS_LINK.findall(query)
-    if matches and (FRESH_QUERY.search(query) or OPEN_LINK.search(query)
+    if matches and ((automatic and FRESH_QUERY.search(query)) or OPEN_LINK.search(query)
                     or HTTPS_LINK.fullmatch(query.strip())):
         entries = {}
         for match in matches[:3]:
@@ -46,7 +46,7 @@ def direct_sources(query):
                 entries[url] = {"title": url, "url": url, "snippet": ""}
         return list(entries.values())
     entries = []
-    if FRESH_QUERY.search(query):
+    if automatic and FRESH_QUERY.search(query):
         if (re.search(r"(?<!\w)\.net\b|\bdotnet\b", query, re.I)
                 and re.search(r"верс\w*|релиз\w*|\brelease\b|\bversion\b", query, re.I)):
             entries.append({"title": "Microsoft — официальный каталог .NET", "url": DOTNET_DOWNLOADS, "snippet": ""})
@@ -140,14 +140,19 @@ def keyword_query(query):
     return " ".join(keywords)
 
 
-def search(text):
+def search(text, *, before_request=None):
     query = re.sub(r"^\s*/поиск\s+", "", text, flags=re.I).strip()[:350]
-    found = usable_results(duckduckgo_results(query)) or usable_results(rss_results(query))
+    def lookup(provider, phrase):
+        if before_request is not None:
+            before_request()
+        return usable_results(provider(phrase))
+
+    found = lookup(duckduckgo_results, query) or lookup(rss_results, query)
     if found:
         return found
     shorter = keyword_query(query)
     if shorter and shorter.casefold() != query.casefold():
-        return usable_results(rss_results(shorter))
+        return lookup(rss_results, shorter)
     return []
 
 
@@ -266,7 +271,7 @@ def _read_page_response(response):
     return parser.text()
 
 
-def read_sources(results, query):
+def read_sources(results, query, *, before_request=None):
     sites = {name.casefold().removeprefix("www.") for name in re.findall(
         r"\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b", query, flags=re.I
     )}
@@ -279,7 +284,12 @@ def read_sources(results, query):
     selected = sorted(results, key=priority)[:3]
     if not selected:
         return results
+    def load_page(url):
+        if before_request is not None:
+            before_request()
+        return read_page(url)
+
     with ThreadPoolExecutor(max_workers=len(selected)) as executor:
-        pages = list(executor.map(read_page, (entry["url"] for entry in selected)))
+        pages = list(executor.map(load_page, (entry["url"] for entry in selected)))
     page_texts = {entry["url"]: page for entry, page in zip(selected, pages) if page}
     return [{**entry, "page": page_texts.get(entry["url"], "")} for entry in results]

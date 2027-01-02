@@ -117,11 +117,11 @@ def _online_reply(app, text, saved, mode, *, image, keys, reserve_model, gemini_
         {"role": "system", "content": system_prompt(mode)},
         {"role": "user", "content": saved.content},
     ]
-    sources, search_missing = _add_web_context(app, text, project, image, keys, outgoing)
+    sources, search_missing, automatic_search = _add_web_context(app, text, project, image, keys, outgoing)
     sends_history, used_memory = _add_chat_context(saved, keys, outgoing)
 
     def online_now():
-        return _can_send_online(app, project["id"], sends_history, used_memory)
+        return _can_send_online(app, project["id"], sends_history, used_memory, automatic_search)
 
     content, model, fallback = app.router.answer(
         mode, keys, outgoing, reserve_model,
@@ -150,27 +150,29 @@ def _add_chat_context(saved, keys, outgoing):
     return bool(history), bool(saved.memory or history_used_memory)
 
 
-def _can_send_online(app, project_id, sends_history, used_memory):
+def _can_send_online(app, project_id, sends_history=False, used_memory=False, automatic_search=False):
     with app.db() as db:
         permissions = db.execute(
-            "SELECT cloud, share_history, share_memory FROM projects WHERE id = ?", (project_id,),
+            "SELECT cloud, share_history, share_memory, auto_search FROM projects WHERE id = ?", (project_id,),
         ).fetchone()
     return (permissions is not None and permissions["cloud"]
             and (not sends_history or permissions["share_history"])
-            and (not used_memory or permissions["share_memory"]))
+            and (not used_memory or permissions["share_memory"])
+            and (not automatic_search or permissions["auto_search"]))
 
 
 def _add_web_context(app, text, project, image, keys, outgoing):
-    direct = direct_sources(text)
-    explicitly_search = EXPLICIT_SEARCH.search(text)
-    fresh = FRESH_QUERY.search(text)
-    if not (direct or explicitly_search or (project["auto_search"] and fresh)):
+    explicit_links = direct_sources(text, automatic=False)
+    explicit_search = bool(EXPLICIT_SEARCH.search(text))
+    fresh = bool(FRESH_QUERY.search(text))
+    automatic_search = not (explicit_links or explicit_search) and bool(project["auto_search"] and fresh)
+    if not (explicit_links or explicit_search or automatic_search):
         if fresh:
             outgoing[0]["content"] += (
                 " Веб-поиск для этого вопроса не выполнялся. Не выдавай меняющиеся сведения за проверенные. "
                 "Для проверки предложи /поиск или прямую ссылку на источник."
             )
-        return [], False
+        return [], False, False
 
     if any(SENSITIVE.search(message["content"]) or contains_api_key(message["content"], keys)
            for message in outgoing):
@@ -178,24 +180,32 @@ def _add_web_context(app, text, project, image, keys, outgoing):
     if not keys:
         raise ChatError("Добавь ключ в настройках для ответа с веб-поиском.")
 
-    sources, search_missing = _read_web_sources(app, text, image, keys, direct)
+    def web_allowed():
+        return _can_send_online(app, project["id"], automatic_search=automatic_search)
+
+    def before_request():
+        if not web_allowed():
+            raise ChatError("Разрешения проекта изменились. Веб-поиск остановлен.")
+
+    direct = explicit_links or (direct_sources(text) if automatic_search or explicit_search else [])
+    sources, search_missing = _read_web_sources(app, text, image, keys, direct, before_request, web_allowed)
     _append_search_evidence(outgoing, sources, keys)
-    return sources, search_missing
+    return sources, search_missing, automatic_search
 
 
-def _read_web_sources(app, text, image, keys, direct):
-    query = _photo_search_query(app, text, image, keys) if image and not direct else text
-    found = direct or search(query)
+def _read_web_sources(app, text, image, keys, direct, before_request, web_allowed):
+    query = _photo_search_query(app, text, image, keys, web_allowed) if image and not direct else text
+    found = direct or search(query, before_request=before_request)
     sources = [source for source in found if not contains_api_key(source["url"], keys)]
     search_missing = not sources
     if sources:
-        sources = read_sources(sources, text)
+        sources = read_sources(sources, text, before_request=before_request)
     if direct and not any(source["page"] for source in sources):
         raise ChatError("Не удалось прочитать указанную страницу. Проверь HTTPS-адрес или попробуй позже.")
     return sources, search_missing
 
 
-def _photo_search_query(app, text, image, keys):
+def _photo_search_query(app, text, image, keys, online_check):
     search_prompt = (
         "Посмотри на фото и сформулируй короткий публичный поисковый запрос по теме вопроса. "
         "Только поисковая фраза, без имён людей, адресов, телефонов, ключей и другой личной информации. "
@@ -203,7 +213,7 @@ def _photo_search_query(app, text, image, keys):
     )
     query, _, _ = app.router.answer(
         "photo", keys, [{"role": "system", "content": system_prompt("photo")},
-                        {"role": "user", "content": search_prompt}], image=image,
+                        {"role": "user", "content": search_prompt}], image=image, online_check=online_check,
     )
     query = " ".join(query.split())[:280]
     if not query or query.casefold().startswith("неизвестно") or SENSITIVE.search(query) or contains_api_key(query, keys):
