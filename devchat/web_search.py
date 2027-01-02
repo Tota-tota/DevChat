@@ -37,7 +37,7 @@ EXPLICIT_SEARCH = re.compile(
 
 def direct_sources(query, *, automatic=True):
     matches = HTTPS_LINK.findall(query)
-    if matches and ((automatic and FRESH_QUERY.search(query)) or OPEN_LINK.search(query)
+    if matches and (FRESH_QUERY.search(query) or OPEN_LINK.search(query)
                     or HTTPS_LINK.fullmatch(query.strip())):
         entries = {}
         for match in matches[:3]:
