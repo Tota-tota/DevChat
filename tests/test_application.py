@@ -32,6 +32,24 @@ class AppTests(unittest.TestCase):
             read.assert_not_called()
             self.assertIn("Веб-поиск для этого вопроса не выполнялся", upstream.call_args.args[2][0]["content"])
 
+    def test_fresh_question_reads_explicit_link_with_auto_search_off(self):
+        with tempfile.TemporaryDirectory() as folder:
+            upstream = Mock(return_value="Обновление Rust указано в [1].")
+            app = App(Path(folder) / "test.sqlite3", Router(upstream))
+            app.update_keys({"groq": "fake"})
+            app.post("/api/projects/1/cloud", {"cloud": True})
+            app.post("/api/projects/1/auto-search", {"enabled": False})
+            chat = app.post("/api/chats", {"project": 1})["id"]
+            url = "https://blog.rust-lang.org/"
+            page = "Rust release notes from the supplied page."
+            with (patch("devchat.conversation.search") as search,
+                  patch("devchat.web_search.read_page", return_value=page) as read):
+                answer = app.post_message(chat, f"Что сегодня нового в Rust? {url}", "auto")[-1]
+            search.assert_not_called()
+            read.assert_called_once_with(url)
+            self.assertIn(page, upstream.call_args.args[2][-1]["content"])
+            self.assertEqual(answer["sources"][0]["url"], url)
+
     def test_permission_revoked_before_photo_search_sends_nothing(self):
         from devchat.conversation import _photo_search_query
         with tempfile.TemporaryDirectory() as folder:
